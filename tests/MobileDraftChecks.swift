@@ -33,7 +33,21 @@ struct MobileDraftChecks {
         return draft.outgoing.map(\.id)
     }
 
+    /// The conversation is laid out again only when this changes: at the first letter, not at each.
+    static func typing() {
+        var draft = PromptDraft()
+        let blank = draft.withoutWords
+        draft.write("a")
+        let written = draft.withoutWords
+        precondition(blank != written)
+        draft.write("ab")
+        precondition(draft.withoutWords == written && draft.text == "ab")
+        draft.pass(PassedAnswer(source: .init(agent: .claude, title: "t"), answer: "a"))
+        precondition(draft.withoutWords != written)
+    }
+
     static func main() {
+        typing()
         inDoubt()
         ambiguous()
         twins()

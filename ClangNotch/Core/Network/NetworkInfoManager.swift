@@ -12,6 +12,8 @@ final class NetworkInfoManager: NSObject, ObservableObject {
     /// The Wi-Fi SSID when Location Services allow it, otherwise the network
     /// service's name ("Wi-Fi", "Ethernet", "iPhone USB"…).
     @Published private(set) var name: String = L("알 수 없음", "Unknown")
+    /// A cable, or a phone over USB, carries the traffic.
+    @Published private(set) var wired = false
     /// Exact SSID only; never substitute a service name when identifying a hotspot.
     @Published private(set) var ssid: String?
     /// True while the SSID is hidden behind a permission the user hasn't granted.
@@ -106,7 +108,11 @@ final class NetworkInfoManager: NSObject, ObservableObject {
 
         let blocked = wanted && !authorized && interface?.powerOn() == true
         if ssidBlocked != blocked { ssidBlocked = blocked }
-        let newName = newSSID ?? serviceName() ?? L("알 수 없음", "Unknown")
+        // Wi-Fi stays joined beside a cable; the traffic goes by the cable.
+        let service = service()
+        let newWired = service?.wired ?? false
+        if wired != newWired { wired = newWired }
+        let newName = (newWired ? service?.name : nil) ?? newSSID ?? service?.name ?? L("알 수 없음", "Unknown")
         if name != newName { name = newName }
     }
 
@@ -134,13 +140,15 @@ final class NetworkInfoManager: NSObject, ObservableObject {
         restoresAccessoryActivationPolicy = false
     }
 
-    private func serviceName() -> String? {
+    /// The connection in use, by the name in System Settings, and whether it is a cable.
+    private func service() -> (name: String?, wired: Bool)? {
         guard let store = SCDynamicStoreCreate(nil, "ClangNotch" as CFString, nil, nil),
               let global = SCDynamicStoreCopyValue(store, "State:/Network/Global/IPv4" as CFString) as? [String: Any],
               let service = global["PrimaryService"] as? String,
               let setup = SCDynamicStoreCopyValue(store, "Setup:/Network/Service/\(service)" as CFString) as? [String: Any]
         else { return nil }
-        return setup["UserDefinedName"] as? String
+        let interface = SCDynamicStoreCopyValue(store, "Setup:/Network/Service/\(service)/Interface" as CFString) as? [String: Any]
+        return (setup["UserDefinedName"] as? String, interface?["Hardware"] as? String == "Ethernet")
     }
 }
 

@@ -4,7 +4,20 @@ import Foundation
 struct QuestionQueueChecks {
     static func at(_ seconds: Double) -> Date { Date(timeIntervalSince1970: seconds) }
 
+    /// Blank is no answer; typed text counts at once beside ticks, and at Return for a single choice.
+    @MainActor static func checkTyping() {
+        let draft = QuestionDraft()
+        draft.type("a", in: 0, multiSelect: false)
+        precondition(draft.customText[0] == "a" && draft.picks[0] == nil)
+        draft.picks[1] = [2]
+        draft.type("b", in: 1, multiSelect: true)
+        precondition(draft.picks[1] == [2, QuestionDraft.custom])
+        draft.type(" \n", in: 1, multiSelect: true)
+        precondition(draft.picks[1] == [2])
+    }
+
     static func main() {
+        MainActor.assumeIsolated { checkTyping() }
         let claude = WaitingQuestion(.claude, "a", askedAt: at(20))
         let codex = WaitingQuestion(.codex, "b", askedAt: at(30))
         let gemini = WaitingQuestion(.gemini, "c", askedAt: at(10))

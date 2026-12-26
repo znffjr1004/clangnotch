@@ -10,6 +10,11 @@ private let blockedMediaKeyCodes: Set<Int> = [
     Int(NX_KEYTYPE_PREVIOUS),
     Int(NX_KEYTYPE_FAST),
     Int(NX_KEYTYPE_REWIND),
+    Int(NX_KEYTYPE_BRIGHTNESS_UP),
+    Int(NX_KEYTYPE_BRIGHTNESS_DOWN),
+    Int(NX_KEYTYPE_ILLUMINATION_UP),
+    Int(NX_KEYTYPE_ILLUMINATION_DOWN),
+    Int(NX_KEYTYPE_ILLUMINATION_TOGGLE),
 ]
 private let systemDefinedEventType = CGEventType(rawValue: UInt32(NX_SYSDEFINED))!
 

@@ -130,11 +130,13 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .mobile:   return ["모바일", "아이폰", "아이패드", "tailscale", "라이브 액티비티", "mobile", "iphone", "ipad", "live activity"]
         case .agentsCards: return ["세션", "기록", "통계", "터미널", "session", "history", "statistics", "terminal"]
         case .claudeRemote, .codexRemote: return ["ssh", "원격", "호스트", "remote", "hosts"]
-        case .security: return ["보안", "권한", "허용", "위험", "security", "permission", "allow", "danger"]
+        case .security: return ["보안", "권한", "허용", "위험", "security", "permission", "allow", "danger"] + Self.permissionNames
         case .experimental: return ["실험", "아일랜드", "입력 효과음", "experimental", "island", "typing"]
-        case .permissions: return ["권한", "허용", "블루투스", "알림", "로컬 네트워크", "permissions", "allow", "bluetooth", "notifications", "local network"]
+        case .permissions: return ["권한", "허용", "블루투스", "알림", "로컬 네트워크", "permissions", "allow", "bluetooth", "notifications", "local network"] + Self.permissionNames
         }
     }
+
+    private static let permissionNames = ["손쉬운 사용", "마이크", "오디오 캡처", "위치", "accessibility", "microphone", "audio capture", "location"]
 
     func matches(_ query: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()

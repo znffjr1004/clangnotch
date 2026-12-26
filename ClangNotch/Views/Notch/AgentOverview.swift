@@ -70,7 +70,7 @@ struct AgentOverview: View {
                     .foregroundStyle(.black)
                     .padding(.horizontal, 10)
                     .frame(height: HeaderChipMetrics.height)
-                    .background(Capsule().fill(NotchPalette.waiting.opacity(0.85)))
+                    .background(Capsule().fill(NotchPalette.waitingFill.opacity(0.85)))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(NotchPressButtonStyle())

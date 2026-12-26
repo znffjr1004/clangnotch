@@ -102,6 +102,8 @@ public final class AppSettings: ObservableObject {
     // Comma-joined NotchMode rawValues; unknown/new modes are appended by NotchMode.order(from:).
     @AppStorage("notchModeOrder") public var notchModeOrder: String =
         "ai,volume,sidecar,clipboard,speed,battery,keyboardLock"
+    /// Comma-joined NotchMode rawValues behind the bar's ⋯: still on, only without a tab of their own.
+    @AppStorage("notchHiddenModes") public var notchHiddenModes: String = ""
     // Comma-joined AgentsCard rawValues, for the phone: the notch's order is fixed. Empty: the default order.
     @AppStorage("agentsCardOrder") public var agentsCardOrder: String = ""
     /// 전체's 한도 card: "five" (the shortest window) or "week" (the longest).

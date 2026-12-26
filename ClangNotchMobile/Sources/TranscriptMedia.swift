@@ -110,16 +110,19 @@ private struct ImageTile: View {
     let open: (ShownImage) -> Void
     @State private var image: UIImage?
     @State private var failed = false
+    /// A tap on one that didn't come asks for it again.
+    @State private var attempt = 0
 
     var body: some View {
         Button {
-            if let image { open(ShownImage(path: path, image: image)) }
+            if let image { open(ShownImage(path: path, image: image)) } else if failed { attempt += 1 }
         } label: {
             MediaTile(picture: image, height: height, trailing: trailing, name: MediaName.of(path),
                       failed: failed, failedSymbol: "photo") { EmptyView() }
         }
         .buttonStyle(.plain)
-        .task(id: path) {
+        .task(id: "\(path)#\(attempt)") {
+            failed = false
             image = await load()
             failed = image == nil
         }

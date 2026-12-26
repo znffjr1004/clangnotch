@@ -202,6 +202,8 @@ final class TrayManager: ObservableObject {
     static let shared = TrayManager()
 
     @Published private(set) var files: [URL] = []
+    /// On a drive that isn't connected: not shown, and back in `files` with the drive.
+    private var away: [URL] = []
     @Published private(set) var picked: Set<String> = []
     /// Every chosen folder's scripts, folder by folder.
     @Published private(set) var scripts: [TrayScript] = []
@@ -287,8 +289,10 @@ final class TrayManager: ObservableObject {
     private func watch() {
         folderWatches.forEach { $0.cancel() }
         folderWatches = []
-        let present = files.filter { FileManager.default.fileExists(atPath: $0.path) }
-        if present.count != files.count { setFiles(present) }
+        let known = files + away
+        let present = known.filter { FileManager.default.fileExists(atPath: $0.path) }
+        away = known.filter { Self.onMissingDrive($0) }
+        if present != files { setFiles(present) }
         rescan()
         for folder in folders {
             let fd = open(folder.path, O_EVTONLY)
@@ -371,7 +375,17 @@ final class TrayManager: ObservableObject {
     }
 
     func clear() {
+        away = []
         setFiles([])
+    }
+
+    /// Where drives mount. The checks have a folder of their own.
+    static var drives = "/Volumes"
+
+    private static func onMissingDrive(_ url: URL) -> Bool {
+        guard url.path.hasPrefix(drives + "/") else { return false }
+        let parts = url.path.dropFirst(drives.count + 1).split(separator: "/")
+        return parts.count > 1 && !FileManager.default.fileExists(atPath: "\(drives)/\(parts[0])")
     }
 
     func togglePicked(_ url: URL) {
@@ -381,8 +395,10 @@ final class TrayManager: ObservableObject {
 
     private func setFiles(_ urls: [URL]) {
         files = urls
+        // Dropped again since its drive came back.
+        away.removeAll { gone in urls.contains { $0.path == gone.path } }
         picked = picked.intersection(urls.map(\.path))
-        defaults.set(urls.map(\.path), forKey: "trayFiles")
+        defaults.set((urls + away).map(\.path), forKey: "trayFiles")
         defaults.set(Array(picked), forKey: "trayPicked")
     }
 

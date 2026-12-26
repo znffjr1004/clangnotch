@@ -63,6 +63,8 @@ struct ClangNotchContentView: View, DropdownStage {
     @State private var answeredClaudeQuestions: Set<String> = []
     @State private var questionStep = 0
     @State private var commandHeld = false
+    /// The bar's ⋯, until a tab is picked or the notch closes.
+    @State private var moreTabsOpen = false
     /// The Agents tab's page, where the notch last left it (relaunches too).
     @AppStorage("agentsPage") private var agentsPagePicked = AgentsPage.all
     /// The Agents tab's sub-tab (세션 · 기록 · 통계), remembered across closes and relaunches.
@@ -78,8 +80,14 @@ struct ClangNotchContentView: View, DropdownStage {
     @State var foldingPeek = false
     /// The request on screen, kept so the dropdown still shows it while folding away.
     @State private var shownPermission: PermissionRequestItem?
+    /// The last request that made its sound.
+    @State private var chimedPermission: UUID?
+    /// Counts the clicks on the header's waiting chip.
+    @State private var askingShown = 0
     @State private var expandedPermission: UUID?
     @State private var sessionDetail: SessionDetailTarget?
+    /// The session page the notch closed on: a cursor that only slipped out finds it again.
+    @State private var leftSession: (target: SessionDetailTarget, at: Date)?
     @State private var doneNotice: DoneNotice?
     @State private var mediaNotice: NowPlaying?
     @State private var mediaNoticeTask: Task<Void, Never>?
@@ -476,6 +484,11 @@ struct ClangNotchContentView: View, DropdownStage {
         NotchMode.order(from: settings.notchModeOrder).filter(isAvailable)
     }
 
+    private var barModes: [NotchMode] {
+        NotchMode.bar(visibleModes, hidden: NotchMode.hidden(from: settings.notchHiddenModes, keyboardLocked: keyboardLockManager.isLocked),
+                      open: moreTabsOpen, active: activeMode)
+    }
+
     private var activeMode: NotchMode {
         visibleModes.contains(expandedMode) ? expandedMode : (visibleModes.first ?? .ai)
     }
@@ -677,6 +690,7 @@ struct ClangNotchContentView: View, DropdownStage {
             .overlay(alignment: .bottomTrailing) {
                 if showsQuestionResizeHandle {
                     CornerResizeHandle(cornerRadius: cornerRadiusInsets.opened.bottom) { toggleQuestionExpanded() }
+                        .accessibilityLabel(questionExpanded ? L("작게", "Smaller") : L("크게", "Larger"))
                         // In the surface's own corner: its sides sit the top corner radius in.
                         .padding(.trailing, cornerRadiusInsets.opened.top)
                         .help(questionExpanded ? L("작게", "Smaller") : L("크게", "Larger"))
@@ -751,7 +765,10 @@ struct ClangNotchContentView: View, DropdownStage {
             .overlay(alignment: .top) {
                 if dockDetached {
                     modeSwitcher
-                        .onGeometryChange(for: CGSize.self) { $0.size } action: { detachedDockSize = $0 }
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: {
+                            // The widest it has been while open: folding under the cursor isn't the cursor leaving.
+                            detachedDockSize = CGSize(width: max(detachedDockSize.width, $0.width), height: $0.height)
+                        }
                         .padding(.top, islandGap + notchSurfaceSize.height + notchDockGap)
                         .transition(.opacity)
                 }
@@ -965,6 +982,9 @@ struct ClangNotchContentView: View, DropdownStage {
                 // its turn, drops in once the notch closes. Waits out the close animation, like the speed
                 // notice, so the two don't fight; a fold still under way checks on its own.
                 if state == .closed {
+                    moreTabsOpen = false
+                    detachedDockSize = .zero
+                    leftSession = sessionDetail.map { ($0, Date()) }
                     sessionDetail = nil
                 }
                 guard state == .closed else { return }
@@ -1187,8 +1207,8 @@ struct ClangNotchContentView: View, DropdownStage {
         }
         .onReceive(NotificationCenter.default.publisher(for: .notchSelectTab)) { note in
             guard notchVM.notchState == .open, let index = note.userInfo?["index"] as? Int,
-                  visibleModes.indices.contains(index) else { return }
-            withAnimation(modeSwitchAnimation) { expandedMode = visibleModes[index] }
+                  barModes.indices.contains(index) else { return }
+            withAnimation(modeSwitchAnimation) { expandedMode = barModes[index] }
         }
         // Not on the 세션 화면, whose panes scroll sideways.
         .onChange(of: notchVM.notchState == .open && sessionDetail == nil, initial: true) { _, on in
@@ -1196,10 +1216,11 @@ struct ClangNotchContentView: View, DropdownStage {
         }
         // Past the last tab comes the first again, and before the first the last.
         .onReceive(NotificationCenter.default.publisher(for: .notchStepTab)) { note in
+            let modes = barModes
             guard notchVM.notchState == .open, sessionDetail == nil, let step = note.userInfo?["step"] as? Int,
-                  visibleModes.count > 1, let index = visibleModes.firstIndex(of: activeMode) else { return }
-            let next = (index + step + visibleModes.count) % visibleModes.count
-            withAnimation(modeSwitchAnimation) { expandedMode = visibleModes[next] }
+                  modes.count > 1, let index = modes.firstIndex(of: activeMode) else { return }
+            let next = (index + step + modes.count) % modes.count
+            withAnimation(modeSwitchAnimation) { expandedMode = modes[next] }
         }
         // Nag again while something keeps waiting: every N minutes, the attention sound for
         // the first waiting session that isn't muted. Next-step boxes don't count; they linger.
@@ -1229,6 +1250,12 @@ struct ClangNotchContentView: View, DropdownStage {
             // The cursor monitor sat idle while the menu tracked; read the cursor fresh.
             UICoordinator.shared.refreshClickThrough()
             if !UICoordinator.shared.cursorOverNotch { handleHover(false) }
+        }
+        // Typing held it open with the cursor away: the field is done, or another app was clicked.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
+            guard note.object is NotchPanel, notchVM.notchState == .open || doneNotice != nil,
+                  !UICoordinator.shared.cursorOverNotch else { return }
+            handleHover(false)
         }
         .onAppear {
             NowPlayingMonitor.showAttached = { playing in showMediaNotice(playing) }
@@ -1408,13 +1435,6 @@ struct ClangNotchContentView: View, DropdownStage {
 
     private var closedWingInput: ClosedWingInput {
         var input = ClosedWingInput()
-        let claudeTool: (ClaudeToolExecution) -> ClosedWingInput.Tool = {
-            .init(name: $0.displayName, isRunning: $0.isRunning, duration: $0.isRunning ? "" : $0.formattedDuration)
-        }
-        let codexTool: (CodexToolExecution) -> ClosedWingInput.Tool = {
-            .init(name: $0.toolName, isRunning: $0.isRunning, duration: $0.isRunning ? "" : $0.formattedDuration)
-        }
-
         let claudeActiveTool = claudeState.activeTools.first
             ?? claudeStates.values.compactMap { $0.activeTools.first }.first
             ?? claudeStates.values.compactMap { $0.subagents.compactMap(\.tool).first }.first
@@ -1434,8 +1454,8 @@ struct ClangNotchContentView: View, DropdownStage {
         }()
         input.claude.isActive = claudeActive
         input.claude.isWorking = claudeHasRealActivity
-        input.claude.activeTool = claudeActiveTool.map(claudeTool)
-        input.claude.recentTool = recentClaudeTool.map(claudeTool)
+        input.claude.activeTool = claudeActiveTool?.displayName
+        input.claude.recentTool = recentClaudeTool?.displayName
         input.claude.isQuestionWaiting = settings.showSourceClaudeCode && (!claudeQuestions.isEmpty || claudeHasChatQuestion)
         input.claude.worksBesideQuestion = claudeStates.contains {
             $1.isActive && $1.pendingInputRequests.isEmpty && !chatQuestionSessionIDs.contains($0)
@@ -1474,8 +1494,8 @@ struct ClangNotchContentView: View, DropdownStage {
         }()
         input.codex.isActive = settings.showSourceCodex && codexActive
         input.codex.isWorking = codexHasRealActivity
-        input.codex.activeTool = codexActiveTool.map(codexTool)
-        input.codex.recentTool = recentCodexTool.map(codexTool)
+        input.codex.activeTool = codexActiveTool?.toolName
+        input.codex.recentTool = recentCodexTool?.toolName
         input.codex.isQuestionWaiting = settings.showSourceCodex && (!codexQuestions.isEmpty || codexHasChatQuestion)
         input.codex.worksBesideQuestion = settings.showSourceCodex && codexStates.contains {
             $1.isActive && $1.pendingInputRequest == nil && !chatQuestionSessionIDs.contains($0)
@@ -1495,7 +1515,7 @@ struct ClangNotchContentView: View, DropdownStage {
             $1.isActive && $1.pendingInputRequest == nil && !chatQuestionSessionIDs.contains($0)
         }
         input.gemini.activeTool = geminiShown.filter(\.isActive).compactMap { $0.activeTool ?? $0.waitingShellTool }.first
-            .map { .init(name: $0.displayName) }
+            .map(\.displayName)
         input.gemini.iconCount = max(geminiWorkingIcons, 1)
         input.gemini.shells = geminiWingShells
         input.gemini.turnStart = geminiShown.compactMap(\.turnStartTime).max()
@@ -1504,7 +1524,7 @@ struct ClangNotchContentView: View, DropdownStage {
             && (!claudePermissionSessions.isEmpty || !codexQuestions.isEmpty)
         input.permissionAgent = claudePermissionSessions.isEmpty ? .codex : .claude
         input.isKeyboardLocked = keyboardLockManager.isLocked
-        if let run = scriptWingRuns.first { input.script = .init(name: run.name, count: scriptWingRuns.count, start: run.started) }
+        if let run = scriptWingRuns.first { input.script = .init(count: scriptWingRuns.count, start: run.started) }
         input.done = doneFlash.map {
             switch $0.source {
             case .claude: return .claude
@@ -1518,7 +1538,6 @@ struct ClangNotchContentView: View, DropdownStage {
         input.isNowPlaying = nowPlayingMonitor.isShowing
         input.nowPlayingMini = settings.nowPlayingMiniWhileWorking
         input.hasLowBattery = batteryManager.closedNotchLowBattery != nil
-        input.shownLabel = closedDisplayedLabel
         return input
     }
 
@@ -1579,12 +1598,6 @@ struct ClangNotchContentView: View, DropdownStage {
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundColor(NotchPalette.ink.opacity(0.85))
                 .frame(width: part.width)
-        case .scriptName(let name):
-            Text(name)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundColor(NotchPalette.ink.opacity(0.85))
-                .lineLimit(1)
-                .frame(width: part.width, alignment: .leading)
         case .scriptCount(let count):
             Text("\(count)")
                 .font(.system(size: 8, weight: .semibold).monospacedDigit())
@@ -1648,15 +1661,8 @@ struct ClangNotchContentView: View, DropdownStage {
                 .fill(GlowTone.neutral.glow)
                 .frame(width: part.width, height: part.width)
                 .shadow(color: GlowTone.neutral.glow.opacity(active ? 0.6 : 0.3), radius: active ? 3 : 1)
-        case .label(let text, let strong, let tone, let paused):
-            ClosedToolTransitionLabel(
-                label: text,
-                foregroundOpacity: strong ? 0.85 : 0.7,
-                glowColor: wingColor(tone),
-                isPaused: paused
-            )
-        case .shells(let count, let place, let agent):
-            ClosedShellCount(count: count, small: place == .small, tint: wingColor(agent))
+        case .shells(let count, let agent):
+            ClosedShellCount(count: count, small: true, tint: wingColor(agent))
                 .transition(.opacity)
         case .geminiMark:
             Image("GeminiIcon")
@@ -1669,12 +1675,6 @@ struct ClangNotchContentView: View, DropdownStage {
             ProgressView()
                 .scaleEffect(0.3)
                 .frame(width: part.width, height: part.width)
-        case .duration(let text):
-            Text(text)
-                .font(.system(size: 9, design: .monospaced))
-                .foregroundColor(NotchPalette.ink.opacity(0.6))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
         case .bars, .miniBars, .batteryBadge:
             EmptyView()
         }
@@ -1732,8 +1732,7 @@ struct ClangNotchContentView: View, DropdownStage {
                     notchVM.updateClosedPresentationWidth(width)
                 }
                 .onAppear {
-                    // Forget the last tool name so the next entrance sizes to its own label
-                    // instead of the old one, then resizing and wiping again.
+                    // Forget the last tool, or the next entrance starts with a wipe from it.
                     closedLabelTransitionTask?.cancel()
                     closedLabelTransitionTask = nil
                     pendingClosedLabel = nil
@@ -1803,7 +1802,6 @@ struct ClangNotchContentView: View, DropdownStage {
                 scheduleClosedLabelTransition(to: label)
             }
             .opacity(closedJellyContentOpacity)
-            .animation(.easeInOut(duration: 0.18), value: closedDisplayedLabel)
             .animation(closedWingResizeAnimation, value: totalWidth)
             // Codex joining or leaving moves Claude between the wings; animate it even if
             // the wings keep their width.
@@ -1943,7 +1941,7 @@ struct ClangNotchContentView: View, DropdownStage {
                         showSessionDetail(nil)
                     } else {
                         focusSession(DoneFlash.Source(sessionDetail.agent), sessionDetail.sessionId)
-                        closeNotch()
+                        leaveForTerminal()
                     }
                 }
             )
@@ -1986,16 +1984,22 @@ struct ClangNotchContentView: View, DropdownStage {
     /// Each `ViewThatFits` branch gets its own capsule id, in case both get measured at once.
     private func modeChips(matchID: String) -> some View {
         HStack(spacing: 2) {
-            ForEach(Array(visibleModes.enumerated()), id: \.element) { index, mode in
+            ForEach(Array(barModes.enumerated()), id: \.element) { index, mode in
                 NotchNavigationButton(mode: mode, selected: activeMode == mode,
                                       needsAttention: mode == .ai && attentionCount > 0,
                                       namespace: chipNamespace, matchID: matchID,
                                       shortcut: commandHeld && index < NotchTabShortcuts.count ? index + 1 : nil) {
                     withAnimation(modeSwitchAnimation) {
+                        moreTabsOpen = false
                         expandedMode = mode
                     }
                 }
                 .id(mode)
+            }
+            if moreTabsOpen || barModes.count < visibleModes.count {
+                NotchMoreTabsButton(open: moreTabsOpen) {
+                    withAnimation(modeSwitchAnimation) { moreTabsOpen.toggle() }
+                }
             }
         }
     }
@@ -2043,6 +2047,7 @@ struct ClangNotchContentView: View, DropdownStage {
     /// To what waits on the user, at the top of 세션.
     private func showAsking() {
         if sessionDetail != nil { showSessionDetail(nil) }
+        askingShown += 1
         withAnimation(modeSwitchAnimation) {
             expandedMode = .ai
             agentsTab = .sessions
@@ -2175,7 +2180,8 @@ struct ClangNotchContentView: View, DropdownStage {
                 switch agentsTab {
                 case .sessions: agentsScroll { sessionsPage }
                 case .history:
-                    AgentHistoryView(agent: agentsPage.agent, listed: listedSessions) { openListed($0) }
+                    AgentHistoryView(agent: agentsPage.agent, listed: listedSessions, openSession: { openListed($0) },
+                                     onLeave: { leaveForTerminal() })
                         .padding(.bottom, 1)
                 case .statistics: agentsScroll { NotchStatisticsView(agent: agentsPage.agent) }
                 }
@@ -2187,17 +2193,23 @@ struct ClangNotchContentView: View, DropdownStage {
     }
 
     private func agentsScroll(@ViewBuilder _ page: () -> some View) -> some View {
-        ScrollView(.vertical) {
-            VStack(spacing: 10) { page() }
-                // The cards' edge lines, which the scroll view would cut.
-                .padding(.horizontal, 1)
-                .padding(.top, 1)
-                .padding(.bottom, agentsTab == .statistics ? 1 : 6)
+        let page = page()
+        return ScrollViewReader { scroller in
+            ScrollView(.vertical) {
+                VStack(spacing: 10) { page }
+                    // The cards' edge lines, which the scroll view would cut.
+                    .padding(.horizontal, 1)
+                    .padding(.top, 1)
+                    .padding(.bottom, agentsTab == .statistics ? 1 : 6)
+                    .id("page")
+            }
+            .padding(.horizontal, -1)
+            .scrollIndicators(.never)
+            .scrollBounceBehavior(.basedOnSize)
+            .notchTabScroll()
+            // What waits on the user is at the top, out of sight in a list scrolled down.
+            .onChange(of: askingShown) { withAnimation(modeSwitchAnimation) { scroller.scrollTo("page", anchor: .top) } }
         }
-        .padding(.horizontal, -1)
-        .scrollIndicators(.never)
-        .scrollBounceBehavior(.basedOnSize)
-        .notchTabScroll()
     }
 
     @ViewBuilder
@@ -2213,7 +2225,7 @@ struct ClangNotchContentView: View, DropdownStage {
         ClaudeSessionListView(manager: claudeCodeManager, codexManager: codexManager, only: agentsPage.agent,
                               onSelect: { showSessionDetail($0) })
         todoCards
-        RecentWork(agent: agentsPage.agent, listed: listedSessions) {
+        RecentWork(agent: agentsPage.agent, listed: listedSessions, onLeave: { leaveForTerminal() }) {
             withAnimation(modeSwitchAnimation) { agentsTab = .history }
         }
     }
@@ -2715,35 +2727,26 @@ struct ClangNotchContentView: View, DropdownStage {
             questionHeader
 
             if let request = codexInputRequest {
-                ScrollView(.vertical) {
-                    QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .codex, request: request.id)),
-                                        questions: request.questions, sourceName: "Codex", accentColor: NotchPalette.waiting,
-                                        onSubmit: codexQuestionAnswer, goTitle: askingSessionOpenTitle,
-                                        goIcon: askingSessionOpenIcon, onGo: { goToAskingSession() }, scale: questionScale,
-                                        onStep: { questionStep = $0 })
-                        .id(request.id)
-                }
-                .scrollIndicators(.never)
+                QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .codex, request: request.id)),
+                                    questions: request.questions, sourceName: "Codex", accentColor: NotchPalette.waiting,
+                                    onSubmit: codexQuestionAnswer, goTitle: askingSessionOpenTitle,
+                                    goIcon: askingSessionOpenIcon, onGo: { goToAskingSession() }, scale: questionScale,
+                                    onStep: { questionStep = $0 }, scrolls: true)
+                    .id(request.id)
             } else if let request = geminiInputRequest {
-                ScrollView(.vertical) {
-                    QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .gemini, request: request.id)),
-                                        questions: request.questions, sourceName: "Gemini", accentColor: NotchPalette.waiting,
-                                        onSubmit: geminiQuestionAnswer, goTitle: askingSessionOpenTitle,
-                                        goIcon: askingSessionOpenIcon, onGo: { goToAskingSession() }, scale: questionScale,
-                                        onStep: { questionStep = $0 }, allowsCustom: askingAllowsCustom)
-                        .id(request.id)
-                }
-                .scrollIndicators(.never)
+                QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .gemini, request: request.id)),
+                                    questions: request.questions, sourceName: "Gemini", accentColor: NotchPalette.waiting,
+                                    onSubmit: geminiQuestionAnswer, goTitle: askingSessionOpenTitle,
+                                    goIcon: askingSessionOpenIcon, onGo: { goToAskingSession() }, scale: questionScale,
+                                    onStep: { questionStep = $0 }, allowsCustom: askingAllowsCustom, scrolls: true)
+                    .id(request.id)
             } else if let request = claudeInputRequest {
-                ScrollView(.vertical) {
-                    QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .claude, request: request.id)),
-                                        questions: request.questions, sourceName: "Claude", accentColor: NotchPalette.waiting,
-                                        onSubmit: claudeQuestionAnswer, goTitle: askingSessionOpenTitle,
-                                        goIcon: askingSessionOpenIcon, onGo: { goToAskingSession() }, scale: questionScale,
-                                        onStep: { questionStep = $0 }, allowsCustom: true)
-                        .id(request.id)
-                }
-                .scrollIndicators(.never)
+                QuestionOptionsView(draft: questionDrafts.draft(for: .init(agent: .claude, request: request.id)),
+                                    questions: request.questions, sourceName: "Claude", accentColor: NotchPalette.waiting,
+                                    onSubmit: claudeQuestionAnswer, goTitle: askingSessionOpenTitle,
+                                    goIcon: askingSessionOpenIcon, onGo: { goToAskingSession() }, scale: questionScale,
+                                    onStep: { questionStep = $0 }, allowsCustom: true, scrolls: true)
+                    .id(request.id)
             }
         }
         .padding(.top, 8)
@@ -2843,7 +2846,7 @@ struct ClangNotchContentView: View, DropdownStage {
                 return
             }
             if notchVM.notchState == .peeking && doneNotice != nil {
-                scheduleDoneNoticeDismiss(after: 1.5)
+                if !UICoordinator.shared.isTyping { scheduleDoneNoticeDismiss(after: 1.5) }
                 return
             }
             if notchVM.notchState == .peeking && dropdownNotices.next == .answer { return }
@@ -2859,7 +2862,7 @@ struct ClangNotchContentView: View, DropdownStage {
             }
             // The test's own end folds it; a cursor passing over doesn't.
             if notchVM.notchState == .peeking && showSpeedNotice { return }
-            guard !isMenuTracking else { return }
+            guard !isMenuTracking, !UICoordinator.shared.isTyping else { return }
             let delay = max(0.15, hoverExitNotBefore.timeIntervalSinceNow)
             hoverTask = Task {
                 try? await Task.sleep(for: .seconds(delay))
@@ -3861,8 +3864,12 @@ struct ClangNotchContentView: View, DropdownStage {
 
     private func handlePermissionQueue(_ queue: [PermissionRequestItem]) {
         if let first = queue.first {
+            // Also over the open notch, on whatever tab: only the user can answer it, and it runs out.
+            if first.id != chimedPermission {
+                chimedPermission = first.id
+                NotchSounds.playAttention(for: first.sessionId)
+            }
             guard notchVM.notchState != .open else { return }
-            if first.id != shownPermission?.id { NotchSounds.playAttention(for: first.sessionId) }
             showPermissionNotice = true
             shownPermission = first
             resetClosedJellyReveal()
@@ -4300,14 +4307,24 @@ struct ClangNotchContentView: View, DropdownStage {
         // The resize moves the edges under a cursor that may sit near one; don't let that
         // read as leaving the notch.
         hoverExitNotBefore = Date().addingTimeInterval(0.55)
-        if let target {
-            let source = DoneFlash.Source(target.agent)
-            sawSession(source, target.sessionId)
-            dropFinishes(source, target.sessionId)
-            chatQuestionCenter.markLookedAt(agent: source.agent, sessionId: target.sessionId)
-        }
+        if let target { markSeen(target) }
         withAnimation(modeSwitchAnimation) { sessionDetail = target }
         notchVM.resizeOpen(to: target == nil ? openSize : sessionDetailNotchSize)
+    }
+
+    /// Its terminal is in front: nothing is left to do here, so the notch opens on the list next time.
+    private func leaveForTerminal() {
+        sessionDetail = nil
+        agentsTab = .sessions
+        // A terminal can take a moment, and the notch may have closed (or a dropdown come) by then.
+        if notchVM.notchState == .open { closeNotch() }
+    }
+
+    private func markSeen(_ target: SessionDetailTarget) {
+        let source = DoneFlash.Source(target.agent)
+        sawSession(source, target.sessionId)
+        dropFinishes(source, target.sessionId)
+        chatQuestionCenter.markLookedAt(agent: source.agent, sessionId: target.sessionId)
     }
 
     private func handleNotchTap(at location: CGPoint) {
@@ -4350,7 +4367,11 @@ struct ClangNotchContentView: View, DropdownStage {
         guard ui.isVisible else { return }
         expandedMode = keyboardLockManager.isLocked ? .keyboardLock : activeMode
         resetClosedJellyReveal()
-        notchVM.open(size: openSize)
+        if notchVM.notchState == .closed, expandedMode == .ai, let left = leftSession, Date().timeIntervalSince(left.at) < 10 {
+            markSeen(left.target)
+            sessionDetail = left.target
+        }
+        notchVM.open(size: openTargetSize)
     }
 
     /// 확장 플레이어's notch under the 노치 띠: content inset, room for five usage rows, margin.

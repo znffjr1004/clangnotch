@@ -2,6 +2,43 @@ import LocalAuthentication
 import SwiftUI
 import UIKit
 
+/// A run or a stop that didn't go through, and why.
+private struct ScriptFailure {
+    let stopping: Bool
+    let sent: MacLink.Sent
+
+    /// nil for one the Mac took.
+    init?(stopping: Bool, _ sent: MacLink.Sent) {
+        if sent == .taken { return nil }
+        self.stopping = stopping
+        self.sent = sent
+    }
+
+    var title: String { stopping ? L("중지하지 못함", "Couldn't stop") : L("실행하지 못함", "Couldn't run") }
+
+    var reason: String {
+        switch sent {
+        case .taken: ""
+        case .refused: stopping ? L("이미 끝났거나 맥에서 사라진 스크립트.", "It has ended already, or is gone from the Mac.")
+                                : L("이미 실행 중이거나 맥에서 사라진 스크립트.", "It's running already, or gone from the Mac.")
+        case .unknown: L("맥에서 답이 없음. 반영됐는지 확인 필요.", "No answer from the Mac. Check whether it went through.")
+        case .notSent: L("맥에 닿지 않아 바뀌지 않음.", "Can't reach the Mac; nothing changed.")
+        }
+    }
+}
+
+private struct ScriptFailureAlert: ViewModifier {
+    @Binding var failure: ScriptFailure?
+
+    func body(content: Content) -> some View {
+        content.alert(failure?.title ?? "", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }, presenting: failure) { _ in
+            Button(L("확인", "OK"), role: .cancel) {}
+        } message: {
+            Text($0.reason)
+        }
+    }
+}
+
 /// The Mac's Tray scripts, folder by folder; a script opens to its arguments and its output, on a
 /// wide screen in a panel beside the list, as the Tray opens sideways.
 struct ScriptsView: View {
@@ -11,6 +48,7 @@ struct ScriptsView: View {
     @State private var query = ""
     @State private var width: CGFloat = 0
     @State private var opened: String?
+    @State private var failure: ScriptFailure?
 
     private var wide: Bool { width >= TwoColumns.width }
 
@@ -41,6 +79,7 @@ struct ScriptsView: View {
             .settingsButton(link: link)
             .navigationDestination(for: ScriptRoute.self) { ScriptView(link: link, path: $0.path) }
             .refreshable { await link.refreshScripts() }
+            .modifier(ScriptFailureAlert(failure: $failure))
             // Turned sideways the pushed script becomes the panel, and back.
             .onChange(of: wide) {
                 if wide, let last = path.last {
@@ -75,7 +114,7 @@ struct ScriptsView: View {
                                 ScriptRow(script: script, picked: opened == script.id) {
                                     open(script.id)
                                 } stop: {
-                                    Task { await link.stopScript(script.id) }
+                                    Task { failure = .init(stopping: true, await link.stopScript(script.id)) }
                                 }
                             }
                         }
@@ -261,10 +300,10 @@ private struct RunState: View {
                 } else {
                     Text(L("완료", "Done")).foregroundStyle(StateInk.done)
                 }
-                Text(ended.formatted(.relative(presentation: .named))).foregroundStyle(Color.support)
+                Ago(date: ended, presentation: .named).foregroundStyle(Color.support)
             }
         } else if let lastRun {
-            Text(lastRun.formatted(.relative(presentation: .named))).foregroundStyle(Color.support)
+            Ago(date: lastRun, presentation: .named).foregroundStyle(Color.support)
         } else {
             Text(L("처음", "Never run")).foregroundStyle(Color.support)
         }
@@ -288,7 +327,7 @@ struct ScriptView: View {
     @State private var arguments = ""
     @State private var edited = false
     @State private var starting = false
-    @State private var refused = false
+    @State private var failure: ScriptFailure?
 
     private var script: MobileScript? { link.scripts?.scripts.first { $0.id == path } }
     private var name: String { script?.name ?? (path as NSString).lastPathComponent }
@@ -345,6 +384,7 @@ struct ScriptView: View {
                                                     .frame(height: 28)
                                                     .inkPill(holds(option))
                                                     .overlay(Capsule().strokeBorder(Color.primary.opacity(holds(option) ? 0 : 0.15), lineWidth: 1))
+                                                    .touchArea()
                                             }
                                             .buttonStyle(.plain)
                                         }
@@ -381,8 +421,9 @@ struct ScriptView: View {
                     detail = new
                     if !edited { arguments = new.arguments }
                 }
-                guard running else { return }
-                try? await Task.sleep(for: .seconds(1))
+                // Read until it came: without its saved arguments it mustn't run.
+                guard running || detail == nil else { return }
+                try? await Task.sleep(for: .seconds(detail == nil ? 2 : 1))
                 await link.refreshScripts()
             }
         }
@@ -391,13 +432,13 @@ struct ScriptView: View {
     private var runButton: some View {
         Button {
             if running {
-                Task { await link.stopScript(path) }
+                Task { failure = .init(stopping: true, await link.stopScript(path)) }
             } else {
                 start()
             }
         } label: {
             HStack(spacing: 8) {
-                if starting {
+                if starting || unread {
                     ProgressView()
                 } else {
                     Image(systemName: running ? "stop.fill" : OwnerCheck.symbol)
@@ -413,13 +454,11 @@ struct ScriptView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .disabled(starting)
-        .alert(L("실행하지 못함", "Couldn't run"), isPresented: $refused) {
-            Button(L("확인", "OK"), role: .cancel) {}
-        } message: {
-            Text(L("이미 실행 중이거나 맥에서 사라진 스크립트.", "It's running already, or gone from the Mac."))
-        }
+        .disabled(starting || unread)
+        .modifier(ScriptFailureAlert(failure: $failure))
     }
+
+    private var unread: Bool { detail == nil && !running }
 
     private func start() {
         starting = true
@@ -429,10 +468,9 @@ struct ScriptView: View {
             if !link.demo { guard await OwnerCheck.passes(L("\(name) 실행", "Run \(name)")) else { return } }
             let before = detail?.lines
             detail?.lines = []
-            if !(await link.runScript(path, arguments: arguments)) {
-                detail?.lines = before ?? []
-                refused = true
-            }
+            let sent = await link.runScript(path, arguments: arguments)
+            if sent != .taken { detail?.lines = before ?? [] }
+            failure = .init(stopping: false, sent)
         }
     }
 

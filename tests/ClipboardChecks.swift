@@ -41,6 +41,11 @@ struct ClipboardChecks {
         (items, missing) = ClipboardManager.restored(kept)
         precondition(items.count == 3 && missing.pins.isEmpty && missing.paths.isEmpty)
         precondition(items[1].files?.map(\.path) == [local, onDrive], "Back with the drive")
+
+        // An image whose file is gone: said so, and what is on the clipboard stays.
+        let before = NSPasteboard.general.changeCount
+        let gone = ClipboardItem(text: "Image", copiedAt: now, kind: .image(file: folder.appendingPathComponent("gone.png"), type: .png, thumbnail: NSImage()))
+        precondition(!ClipboardManager.shared.copyToClipboard(gone) && NSPasteboard.general.changeCount == before)
         print("ClipboardChecks passed")
     }
 }

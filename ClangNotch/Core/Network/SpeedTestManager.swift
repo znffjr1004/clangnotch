@@ -86,33 +86,41 @@ final class SpeedTestManager: ObservableObject {
         runTask?.cancel()
         runTask = nil
         liveMbps = 0
-        phase = .idle
-        scheduleClear()
+        // Half a test isn't a result: it would rate video calls without an upload.
+        clear()
     }
 
     private func run() async {
         phase = .ping
         let budget = await Self.budget()
-        latencyMs = await measureLatency()
+        // Set after the check: a test started since the cancel has its own figures.
+        let latency = await measureLatency()
         guard !Task.isCancelled else { return }
-        guard latencyMs != nil else {
+        latencyMs = latency
+        guard latency != nil else {
             fail(L("연결 없음", "No connection"))
             return
         }
 
         phase = .download
         let download = URL(string: "https://speed.cloudflare.com/__down?bytes=\(budget.downloadBytes)")!
-        downloadMbps = await measure(request: URLRequest(url: download), body: nil, cap: budget.downloadCap)
+        let down = await measure(request: URLRequest(url: download), body: nil, cap: budget.downloadCap)
         guard !Task.isCancelled else { return }
+        downloadMbps = down
         liveMbps = 0
 
         phase = .upload
-        uploadMbps = await measureUpload(budget)
+        let up = await measureUpload(budget)
         guard !Task.isCancelled else { return }
+        uploadMbps = up
         liveMbps = 0
 
-        if downloadMbps == nil && uploadMbps == nil {
+        if down == nil && up == nil {
             fail(L("측정 실패", "Measurement failed"))
+        } else if down == nil {
+            fail(L("다운로드 측정 실패", "Download measurement failed"))
+        } else if up == nil {
+            fail(L("업로드 측정 실패", "Upload measurement failed"))
         } else {
             finishedAt = Date()
             phase = .finished
@@ -144,13 +152,18 @@ final class SpeedTestManager: ObservableObject {
         clearTask = Task { [weak self, resultLifetime] in
             do { try await Task.sleep(for: .seconds(resultLifetime)) } catch { return }
             guard let self, !Task.isCancelled else { return }
-            latencyMs = nil
-            downloadMbps = nil
-            uploadMbps = nil
-            errorMessage = nil
-            finishedAt = nil
-            phase = .idle
+            clear()
         }
+    }
+
+    private func clear() {
+        clearTask?.cancel()
+        latencyMs = nil
+        downloadMbps = nil
+        uploadMbps = nil
+        errorMessage = nil
+        finishedAt = nil
+        phase = .idle
     }
 
     /// Timed to the server's acknowledgement, not the last byte handed to the socket: the kernel

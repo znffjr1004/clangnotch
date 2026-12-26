@@ -9,6 +9,7 @@ final class MobileLauncher {
 
     private let ledger = PromptLedger()
     private static let rex = "com.superlogical.rex"
+    private static let orca = "com.stablyai.orca"
     private static let home = UserHome.directory.path
     private static let agyModelsCache = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/ClangNotch/agy-models.json")
@@ -62,6 +63,11 @@ final class MobileLauncher {
             case .success(let command): return await self.open(command, terminal: request.terminal)
             }
         }
+    }
+
+    /// A finished session picked in the notch goes on in the person's terminal, in front.
+    func resume(_ command: SessionLaunch.Command) async -> Bool {
+        await open(command, terminal: nil, inFront: true).outcome == MobilePromptReply.Outcome.sent.rawValue
     }
 
     // MARK: - Gemini models cache
@@ -129,8 +135,8 @@ final class MobileLauncher {
 
     // MARK: - The terminal
 
-    /// Behind whatever the person at the Mac has in front.
-    private func open(_ command: SessionLaunch.Command, terminal requested: String?) async -> MobilePromptReply {
+    /// Behind whatever the person at the Mac has in front, unless they asked for it here.
+    private func open(_ command: SessionLaunch.Command, terminal requested: String?, inFront: Bool = false) async -> MobilePromptReply {
         let terminal: String?
         if let requested, !requested.isEmpty {
             guard KnownTerminals.all.contains(where: { $0.bundleID == requested }), KnownTerminals.isInstalled(requested) else {
@@ -142,13 +148,18 @@ final class MobileLauncher {
         }
 
         let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = false
+        configuration.activates = inFront
+        func bringForward() {
+            guard inFront, let terminal else { return }
+            NSRunningApplication.runningApplications(withBundleIdentifier: terminal).first?.activate(options: [])
+        }
         if terminal == Self.rex, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.rex) {
             let reply = await Task.detached(priority: .userInitiated) { Self.openInRex(command, app: app) }.value
             if reply.outcome == MobilePromptReply.Outcome.sent.rawValue,
                NSRunningApplication.runningApplications(withBundleIdentifier: Self.rex).isEmpty {
                 _ = try? await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
             }
+            bringForward()
             return reply
         }
 
@@ -156,6 +167,15 @@ final class MobileLauncher {
         Self.clearOld(tickets)
         guard let script = try? SessionLaunch.ticket(command, in: tickets) else {
             return .init(.refused, .terminal)
+        }
+
+        // A folder in none of Orca's workspaces opens in Terminal, below.
+        if terminal == Self.orca, let app = NSRunningApplication.runningApplications(withBundleIdentifier: Self.orca).first?.bundleURL,
+           let reply = await Task.detached(priority: .userInitiated, operation: {
+               Self.openInOrca(script, app: app, folder: command.folder, inFront: inFront)
+           }).value {
+            bringForward()
+            return reply
         }
 
         if let terminal, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: terminal),
@@ -166,6 +186,7 @@ final class MobileLauncher {
             if direct.outcome != MobilePromptReply.Outcome.sent.rawValue {
                 try? FileManager.default.removeItem(at: script.deletingLastPathComponent())
             }
+            bringForward()
             return direct
         }
 
@@ -231,6 +252,19 @@ final class MobileLauncher {
             ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal")
     }
 
+    /// A tab in the workspace the folder belongs to, which Orca tells by where its command runs; nil when there is none.
+    private nonisolated static func openInOrca(_ script: URL, app: URL, folder: String, inFront: Bool) -> MobilePromptReply? {
+        let process = Process()
+        DisclaimedLaunch.configure(process, executable: app.appendingPathComponent("Contents/Resources/bin/orca").path,
+                                   arguments: SessionLaunch.orcaTab(script, inFront: inFront))
+        process.currentDirectoryURL = URL(fileURLWithPath: folder)
+        switch finish(process) {
+        case true?: return .init(.sent)
+        case false?: return nil
+        case nil: return .init(.unknown)
+        }
+    }
+
     private nonisolated static func openInRex(_ command: SessionLaunch.Command, app: URL) -> MobilePromptReply {
         let program = app.appendingPathComponent("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex").path
         let process = Process()
@@ -238,17 +272,22 @@ final class MobileLauncher {
         DisclaimedLaunch.configure(process, executable: program,
                                    arguments: ["new", "--json", "--cwd", command.folder]
                                        + (command.arguments.isEmpty ? [] : ["--keep-open", "--interactive", "--"] + command.arguments))
+        return finish(process).map { $0 ? .init(.sent) : .init(.refused, .terminal) } ?? .init(.unknown)
+    }
+
+    /// Whether a terminal's own command worked; nil when it didn't end in time, and may have.
+    private nonisolated static func finish(_ process: Process) -> Bool? {
         process.environment = ["HOME": UserHome.directory.path, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         let ended = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in ended.signal() }
-        guard (try? process.run()) != nil else { return .init(.refused, .terminal) }
+        guard (try? process.run()) != nil else { return false }
         guard ended.wait(timeout: .now() + 20) == .success else {
             process.terminate()
-            return .init(.unknown)
+            return nil
         }
-        return process.terminationStatus == 0 ? .init(.sent) : .init(.refused, .terminal)
+        return process.terminationStatus == 0
     }
 }

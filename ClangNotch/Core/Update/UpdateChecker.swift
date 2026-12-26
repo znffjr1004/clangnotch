@@ -22,6 +22,8 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
     }
     @Published private(set) var isDownloading = false
     @Published private(set) var isInstalling = false
+    /// How an install that didn't end in a relaunch went, for the page that offers it.
+    @Published private(set) var installNote: String?
     @Published private(set) var isChecking = false
     @Published private(set) var upToDate = false
     @Published private(set) var checkFailed = false
@@ -247,6 +249,7 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
         }
         guard !isInstalling else { return }
         isInstalling = true
+        installNote = nil
         Task {
             let outcome = await Task.detached(priority: .userInitiated) {
                 Result { try UpdateInstaller.install(version: version, team: team) }
@@ -258,9 +261,15 @@ final class UpdateChecker: NSObject, ObservableObject, UNUserNotificationCenterD
             case .success(false):
                 debugLog("[Update] \(version) installed; the relaunch helper didn't start")
                 readyVersion = nil
+                availableVersion = nil
+                installNote = L("설치했지만 다시 열지 못했습니다. ClangNotch를 다시 실행하세요.",
+                                "Installed, but it couldn't reopen. Open ClangNotch again.")
+                if !automatic { ClangNotchAppDelegate.shared?.showSettingsWindow(page: .about) }
             case .failure(let error):
                 debugLog("[Update] install of \(version) stopped: \(error)")
                 readyVersion = nil
+                installNote = L("설치하지 못했습니다. 릴리스 페이지에서 받으세요.",
+                                "Couldn't install it. Get it from the release page.")
                 if !automatic { NSWorkspace.shared.open(releaseURL) }
             }
         }

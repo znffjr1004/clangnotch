@@ -15,6 +15,7 @@ struct NewSessionSheet: View {
     @AppStorage("newSessionTerminal") private var savedTerminal = ""
     @State private var prompt = Self.firstPrompt
     @State private var starting = false
+    @State private var discarding = false
     @State private var outcome: Outcome?
     /// Its answer got lost: asked again, the Mac starts nothing twice.
     @State private var unanswered: MobileLaunchRequest?
@@ -68,7 +69,14 @@ struct NewSessionSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel(L("닫기", "Close"))
+                    // As the swipe: what is written isn't dropped by one tap, and a start under way is waited for.
+                    Button { if blank || outcome == .started { dismiss() } else { discarding = true } } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel(L("닫기", "Close"))
+                        .disabled(starting)
+                        .confirmationDialog(L("작성한 메시지를 버릴까요?", "Discard the message?"), isPresented: $discarding, titleVisibility: .visible) {
+                            Button(L("버리기", "Discard"), role: .destructive) { dismiss() }
+                            Button(L("계속 작성", "Keep Writing"), role: .cancel) {}
+                        }
                 }
             }
         }

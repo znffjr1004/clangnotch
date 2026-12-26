@@ -215,7 +215,7 @@ struct TranscriptView: View {
                 await loadNewest(showingEnd: asking || following)
                 for _ in 0..<10 where session?.state == .asking && question == nil {
                     try? await Task.sleep(for: .seconds(1.5))
-                    await loadNewest()
+                    await loadNewest(showingEnd: following, ifNew: true)
                 }
             }
         }
@@ -286,7 +286,7 @@ struct TranscriptView: View {
     }
 
     private var conversation: some View {
-        let rows = Self.rows(Self.dropping(question, from: items), and: link.draft(sessionID).outgoing.filter(\.stays))
+        let rows = Self.rows(Self.dropping(question, from: items), and: link.draftWithoutWords(sessionID).outgoing.filter(\.stays))
         let last = rows.last { $0.outgoing == nil }?.id
         return ScrollViewReader { scroll in
             ScrollView {
@@ -303,9 +303,9 @@ struct TranscriptView: View {
                     }
                     if let question {
                         AnswerableQuestion(question: question) { picks in
-                            guard await link.answer(sessionID, question: question.id, picks: picks) else { return false }
-                            await link.refresh()
-                            return true
+                            let sent = await link.answer(sessionID, question: question.id, picks: picks)
+                            if sent != .notSent { await link.refresh() }
+                            return sent
                         }
                         .id(question.id)
                     }
@@ -424,7 +424,7 @@ struct TranscriptView: View {
                 }
             }
         }
-        ForEach(link.draft(sessionID).outgoing.filter { !$0.stays }) { bubble($0) }
+        ForEach(link.draftWithoutWords(sessionID).outgoing.filter { !$0.stays }) { bubble($0) }
     }
 
     private static func label(_ state: MobileQueue.Item.State?) -> String? {
@@ -439,12 +439,14 @@ struct TranscriptView: View {
         MessageBubble(text: message.text, photos: message.photos, state: .init(message.state), note: MessageBubble<EmptyView>.note(message.state)) {
             if message.state != .sending, message.state != .taken {
                 Button(message.state == .unknown ? L("한 번 더 보내기", "Send Again") : L("다시 보내기", "Try Again"), systemImage: "arrow.clockwise") {
+                    // The box can have been taken while the menu was up: the message stays then.
+                    guard prompt?.target != nil || prompt?.queue != nil, !link.draft(sessionID).sending else { return }
                     link.removeOutgoing(message.id, in: sessionID)
                     send(.init(text: message.text, photos: message.photos, delivery: prompt?.target == nil ? .queue : nil))
                 }
-                .disabled(prompt?.target == nil && prompt?.queue == nil || link.draft(sessionID).sending || link.draft(sessionID).editing != nil)
+                .disabled(prompt?.target == nil && prompt?.queue == nil || link.draftWithoutWords(sessionID).sending || link.draftWithoutWords(sessionID).editing != nil)
                 // The box holds one answer: with two, one would be lost.
-                if !link.draft(sessionID).holdsAnswer || PassedAnswer.parse(message.text) == nil {
+                if !link.draftWithoutWords(sessionID).holdsAnswer || PassedAnswer.parse(message.text) == nil {
                     Button(L("메시지 수정", "Edit Message"), systemImage: "pencil") {
                         link.removeOutgoing(message.id, in: sessionID)
                         link.takeBack(message, in: sessionID)
@@ -546,7 +548,7 @@ struct TranscriptView: View {
 
     /// While a message is being written, or the page came without a word on it.
     private var readsPrompt: Bool {
-        phase == .active && (writing || !link.draft(sessionID).text.isEmpty || prompt == MobilePromptState())
+        phase == .active && (writing || !link.draftWithoutWords(sessionID).text.isEmpty || prompt == MobilePromptState())
     }
 
     private func readPrompt() async {
@@ -1105,7 +1107,7 @@ private struct MessageBox: View {
             .foregroundStyle(Color(.systemBackground))
             .frame(width: 34, height: 34)
             .background(Circle().fill(Color.primary.opacity(ready ? 0.92 : 0.25)))
-            .contentShape(Circle())
+            .touchArea()
     }
 
     private var ready: Bool {
@@ -1393,6 +1395,7 @@ private struct ToolRun: View {
                 .padding(.horizontal, 12)
                 .frame(height: 30)
                 .glassCapsule()
+                .touchArea()
             }
             .buttonStyle(.plain)
             if open {
@@ -1492,7 +1495,7 @@ private struct QuestionTile: View {
 /// The question the session waits on, under the conversation.
 private struct AnswerableQuestion: View {
     let question: MobileQuestion
-    let send: ([[String]]) async -> Bool
+    let send: ([[String]]) async -> MacLink.Sent
     @State private var sent = false
 
     var body: some View {

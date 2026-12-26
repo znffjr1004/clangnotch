@@ -90,6 +90,13 @@ struct PromptDraft: Equatable {
             && a.returning == b.returning && a.editing?.item == b.editing?.item && a.editing?.before == b.editing?.before && a.editing?.passed == b.editing?.passed
     }
 
+    /// The same from one key to the next, for what shows around the box.
+    var withoutWords: PromptDraft {
+        var draft = self
+        if !text.isEmpty { draft.text = " " }
+        return draft
+    }
+
     /// What is sent.
     var message: String { block.map { PassedAnswer.message(text, $0) } ?? text }
 

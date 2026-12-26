@@ -79,9 +79,17 @@ private struct TrayFileGrid: View {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(NotchPalette.ink.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
                     .overlay {
-                        Image(systemName: "tray.and.arrow.down")
-                            .font(.system(size: 20, weight: .light))
-                            .foregroundColor(NotchPalette.ink.opacity(0.35))
+                        VStack(spacing: 8) {
+                            Image(systemName: "tray.and.arrow.down")
+                                .font(.system(size: 20, weight: .light))
+                                .foregroundColor(NotchPalette.ink.opacity(0.35))
+                                .accessibilityHidden(true)
+                            Text(L("파일을 여기로 끌어다 놓기", "Drop files here"))
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(NotchPalette.ink.opacity(0.5))
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(6)
                     }
                     .padding(8)
             } else {
@@ -133,6 +141,7 @@ private struct TrayFileCell: View {
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(NotchPressButtonStyle())
+        .accessibilityAddTraits(picked ? .isSelected : [])
         .overlay(alignment: .topTrailing) {
             if picked {
                 Image(systemName: "checkmark.circle.fill")
@@ -245,6 +254,16 @@ private struct TrayScriptList: View {
                     }
                     .scrollIndicators(.never)
                     .notchTabScroll()
+                    .overlay {
+                        if listed.isEmpty {
+                            Text(searching ? L("결과 없음", "No results")
+                                 : L("이 폴더에 .sh 또는 실행 가능한 파일 없음", "No .sh or executable files in this folder"))
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(NotchPalette.ink.opacity(0.5))
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 12)
+                        }
+                    }
                 }
             }
         }

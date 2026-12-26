@@ -152,7 +152,6 @@ struct PermissionDropdownView: View {
     let onDecide: (PermissionRequestCenter.Decision, Bool) -> Void
     @State private var timeLeft: CGFloat = 1
     @State private var seenEnd = false
-    /// A click meant for the request before this one can land on 허용 right after it is replaced.
     @State private var shownAt = Date()
     static let clickGuard: TimeInterval = 0.5
     @ObservedObject private var settings = AppSettings.shared
@@ -173,6 +172,12 @@ struct PermissionDropdownView: View {
     }
     private var canAllow: Bool { allowDecision.isAllowed }
     static let warning = NotchPalette.danger
+
+    /// A click meant for the request before this one can land here right after it is replaced.
+    private func decide(_ decision: PermissionRequestCenter.Decision, _ readToEnd: Bool = false) {
+        guard Date().timeIntervalSince(shownAt) >= Self.clickGuard else { return }
+        onDecide(decision, readToEnd)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -201,9 +206,9 @@ struct PermissionDropdownView: View {
 
             HStack(spacing: 6) {
                 PeekBarButton(title: inTerminal ? L("터미널에서", "In terminal") : L("앱에서", "In app"),
-                              icon: inTerminal ? "terminal" : "macwindow", style: .ghost) { onDecide(.terminal, false) }
+                              icon: inTerminal ? "terminal" : "macwindow", style: .ghost) { decide(.terminal) }
                     .help(L("에이전트 승인 창으로 넘기기", "Leave this one to the agent's own approval prompt"))
-                PeekBarButton(title: L("거부", "Deny")) { onDecide(.deny, false) }
+                PeekBarButton(title: L("거부", "Deny")) { decide(.deny) }
                 allowButton
                     .frame(minWidth: 160)
             }
@@ -213,7 +218,7 @@ struct PermissionDropdownView: View {
     }
 
     private var allowButton: some View {
-        Button { if canAllow, Date().timeIntervalSince(shownAt) >= Self.clickGuard { onDecide(.allow, hasReadToEnd) } } label: {
+        Button { if canAllow { decide(.allow, hasReadToEnd) } } label: {
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(NotchPalette.ink.opacity(canAllow ? 0.12 : 0.07))
@@ -325,14 +330,12 @@ struct PermissionDropdownView: View {
                         .foregroundColor(NotchPalette.ink.opacity(0.5))
                         .padding(.top, 2)
                 } else {
-                    Button(action: onExpand) {
+                    NotchTextButton(action: onExpand) {
                         Text(showAllTitle(lines: text.lines.count, characters: text.full.count))
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundColor(NotchPalette.ink.opacity(0.7))
-                            .padding(.top, 2)
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .padding(.top, 2)
                 }
             }
         }
@@ -426,6 +429,7 @@ struct ChatQuestionDropdownView: View {
                     .foregroundColor(NotchPalette.ink)
                     .lineSpacing(2)
                     .lineLimit(4)
+                    .help(item.question)
                 if !item.choices.isEmpty {
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(Array(item.choices.enumerated()), id: \.offset) { _, choice in
@@ -437,6 +441,7 @@ struct ChatQuestionDropdownView: View {
                                     .font(.system(size: 11.5))
                                     .foregroundColor(NotchPalette.ink.opacity(0.8))
                                     .lineLimit(2)
+                                    .help(choice)
                             }
                         }
                     }
@@ -504,6 +509,7 @@ struct ChatQuestionCardView: View {
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundColor(NotchPalette.ink.opacity(0.92))
                 .lineLimit(3)
+                .help(item.question)
             if !item.choices.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(item.choices.prefix(3).enumerated()), id: \.offset) { _, choice in
@@ -511,6 +517,12 @@ struct ChatQuestionCardView: View {
                             .font(.system(size: 11.5))
                             .foregroundColor(NotchPalette.ink.opacity(0.7))
                             .lineLimit(1)
+                            .help(choice)
+                    }
+                    if item.choices.count > 3 {
+                        Text(L("+\(item.choices.count - 3)개 더", "+\(item.choices.count - 3) more"))
+                            .font(.system(size: 11.5))
+                            .foregroundColor(NotchPalette.ink.opacity(0.5))
                     }
                 }
             }
@@ -663,17 +675,16 @@ private struct SecurityEvidenceBox: View {
                             .font(.system(size: collapsedLines == 2 ? 10 : 10.5, weight: .medium))
                             .foregroundColor(NotchPalette.ink.opacity(collapsedLines == 2 ? 0.55 : 0.5))
                     } else if canExpand {
-                        Button(action: onToggle) {
+                        NotchTextButton(action: onToggle) {
                             Text(expanded
                                  ? L("접기", "Collapse")
                                  : showAllTitle(lines: lines.count, characters: text.full.count))
                                 .font(.system(size: collapsedLines == 2 ? 10 : 10.5, weight: .semibold))
                                 .foregroundColor(collapsedLines == 2 ? accent : NotchPalette.ink.opacity(0.7))
                         }
-                        .buttonStyle(.plain)
                     }
                     Spacer(minLength: 0)
-                    Button {
+                    NotchTextButton {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(copyText, forType: .string)
                         copied = true
@@ -690,7 +701,6 @@ private struct SecurityEvidenceBox: View {
                         }
                         .foregroundColor(copied && collapsedLines == 2 ? accent : NotchPalette.ink.opacity(collapsedLines == 2 ? 0.55 : 0.5))
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, collapsedLines == 2 ? 8 : 10)
@@ -755,8 +765,11 @@ struct SecurityAlertDropdownView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if !projectName.isEmpty { SessionLabelText(label: projectName, size: 11) }
-                    if alert.isSubagent { Text("Subagent") }
-                    if alert.isPreExecution { Text(L("실행 전 확인", "Pre-run check")) }
+                    if alert.isSubagent { Text(L("서브에이전트", "Subagent")) }
+                    if alert.isPreExecution {
+                        Text(L("실행 전 확인", "Pre-run check"))
+                        PreRunCountdown(alert: alert).foregroundColor(accent)
+                    }
                     if alert.ranWhileOff { Text(L("꺼진 사이 실행", "Ran while off")).foregroundColor(accent) }
                     Spacer(minLength: 4)
                     Text(alert.severity.rawValue.uppercased())
@@ -790,12 +803,11 @@ struct SecurityAlertDropdownView: View {
                     Spacer(minLength: 0)
                     if let onIgnoreForProject {
                         let ignoreLocked = alert.isPreExecution && !canAllow
-                        Button { if isPastClickGuard { onIgnoreForProject(hasReadToEnd) } } label: {
+                        NotchTextButton { if isPastClickGuard { onIgnoreForProject(hasReadToEnd) } } label: {
                             Text(L("이 프로젝트에서 무시", "Ignore in project"))
                                 .font(.system(size: 10.5, weight: .medium))
                                 .foregroundColor(NotchPalette.ink.opacity(ignoreLocked ? 0.25 : 0.5))
                         }
-                        .buttonStyle(.plain)
                         .disabled(ignoreLocked)
                         .help(ignoreLocked ? (allowDecision.lockedReason?.helpText ?? "") : "")
                     }
@@ -939,7 +951,7 @@ struct SecurityAlertCardView: View {
                     SessionLabelText(label: projectName, size: 12, prominent: true)
                 }
                 if alert.isSubagent {
-                    Text("Subagent")
+                    Text(L("서브에이전트", "Subagent"))
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundColor(NotchPalette.ink.opacity(0.8))
                         .padding(.horizontal, 5)
@@ -955,6 +967,9 @@ struct SecurityAlertCardView: View {
                         .frame(height: 16)
                         .background(accent.opacity(0.2), in: Capsule())
                         .fixedSize()
+                    PreRunCountdown(alert: alert)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(accent)
                 }
                 if alert.ranWhileOff {
                     Text(L("꺼진 사이 실행", "Ran while off"))
@@ -988,12 +1003,11 @@ struct SecurityAlertCardView: View {
                 Spacer(minLength: 0)
                 if let onIgnoreForProject {
                     let ignoreLocked = alert.isPreExecution && !canAllow
-                    Button { if isPastClickGuard { onIgnoreForProject(hasReadToEnd) } } label: {
+                    NotchTextButton { if isPastClickGuard { onIgnoreForProject(hasReadToEnd) } } label: {
                         Text(L("무시", "Ignore"))
                             .font(.system(size: 9.5, weight: .medium))
                             .foregroundColor(NotchPalette.ink.opacity(ignoreLocked ? 0.25 : 0.5))
                     }
-                    .buttonStyle(.plain)
                     .disabled(ignoreLocked)
                     .help(ignoreLocked ? (allowDecision.lockedReason?.helpText ?? "") : "")
                 }
@@ -1315,6 +1329,22 @@ struct WingHeader<Left: View, Right: View>: View {
     }
 }
 
+/// What no answer to a held call does, and in how long.
+struct PreRunCountdown: View {
+    let alert: SecurityAuditCenter.Alert
+
+    var body: some View {
+        if let deadline = alert.deadline {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let left = Int(max(0, deadline.timeIntervalSince(context.date)).rounded(.up))
+                Text(alert.runsOnTimeout ? L("\(left)초 후 실행", "Runs in \(left)s") : L("\(left)초 후 차단", "Blocks in \(left)s"))
+                    .monospacedDigit()
+            }
+            .fixedSize()
+        }
+    }
+}
+
 /// A session's title strong and its folder dim, side by side instead of joined by a dot.
 struct SessionLabelText: View {
     let label: SessionLabel
@@ -1347,6 +1377,12 @@ struct SessionOfferDropdownView: View {
     let sessionLabel: SessionLabel
     let accent: Color
     let onDecide: (PermissionRequestCenter.Decision) -> Void
+    @State private var shownAt = Date()
+
+    private func decide(_ decision: PermissionRequestCenter.Decision) {
+        guard Date().timeIntervalSince(shownAt) >= PermissionDropdownView.clickGuard else { return }
+        onDecide(decision)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1363,9 +1399,9 @@ struct SessionOfferDropdownView: View {
             .popIn()
 
             HStack(spacing: 6) {
-                PeekBarButton(title: L("여기서 하기", "Do it here")) { onDecide(.deny) }
-                PeekBarButton(title: L("새 세션", "New session"), style: .tint(accent)) { onDecide(.allow) }
-                PeekBarButton(title: L("앱에서 고르기", "Choose in app"), icon: "macwindow", style: .ghost) { onDecide(.terminal) }
+                PeekBarButton(title: L("여기서 하기", "Do it here")) { decide(.deny) }
+                PeekBarButton(title: L("새 세션", "New session"), style: .tint(accent)) { decide(.allow) }
+                PeekBarButton(title: L("앱에서 고르기", "Choose in app"), icon: "macwindow", style: .ghost) { decide(.terminal) }
                     .help(L("Claude 앱 카드에서 워크트리와 모델 선택", "Pick in the Claude app's card, with its worktree and model"))
             }
             .popIn(delay: 0.07)

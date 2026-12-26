@@ -99,6 +99,7 @@ private struct TodoRow: View {
                 .foregroundStyle(NotchPalette.ink.opacity(todo.status == .inProgress ? 1 : todo.status == .pending ? 0.7 : 0.45))
                 .strikethrough(todo.status == .completed)
                 .lineLimit(1)
+                .help(todo.content)
             Spacer(minLength: 0)
         }
     }

@@ -5,8 +5,7 @@ import Foundation
 
 /// The sizes of the pieces each app draws in the wings. Declared here and filled in by each
 /// app in an extension (the Mac's in Views/Notch/ClosedWingMetrics+Mac.swift), so this file
-/// needs nothing of either app's drawing: `text` for the wings' system font, `monoText` for
-/// durations, the rest for the drawn parts.
+/// needs nothing of either app's drawing: `text` for the wings' system font, the rest for the drawn parts.
 enum ClosedWingMetrics {
     enum Weight { case medium, semibold }
 }
@@ -16,19 +15,13 @@ enum ClosedWingAgent: Equatable {
 }
 
 struct ClosedWingInput {
-    struct Tool: Equatable {
-        var name: String
-        var isRunning = true
-        var duration = ""
-    }
-
     struct Agent {
         /// Has activity, the grace after it and its waits included, and its source is shown.
         var isActive = false
         /// A session of its is at work now.
         var isWorking = false
-        var activeTool: Tool?
-        var recentTool: Tool?
+        var activeTool: String?
+        var recentTool: String?
         var isQuestionWaiting = false
         /// A session of its is at work that isn't the one waiting on a question.
         var worksBesideQuestion = false
@@ -39,7 +32,6 @@ struct ClosedWingInput {
 
     /// A script the user ran, going on for a while.
     struct Script {
-        var name: String
         var count: Int
         var start: Date
     }
@@ -57,19 +49,10 @@ struct ClosedWingInput {
     var isNowPlaying = false
     var nowPlayingMini = true
     var hasLowBattery = false
-    /// What the left wing shows now; it follows `sourceLabel` one wipe at a time, so it may lag.
-    var shownLabel = ""
     var script: Script?
 }
 
 enum ClosedWingPart: Equatable {
-    enum ShellPlace: Equatable {
-        case afterLabel
-        case beforeLabel
-        case small
-        case beforeDuration
-    }
-
     case airPods(width: CGFloat)
     case artwork
     case batteryIcon
@@ -85,18 +68,15 @@ enum ClosedWingPart: Equatable {
     case icons(ClosedWingAgent, count: Int, leading: Bool)
     /// No agent's icon fits (a tool outlasting its agent's activity): the plain dot.
     case dot(active: Bool)
-    case label(String, strong: Bool, tone: ClosedWingAgent, paused: Bool)
-    /// The agent whose shells they are: the badge takes its colour.
-    case shells(Int, ShellPlace, ClosedWingAgent)
+    /// Small, after an agent's own mark. The agent whose shells they are: the badge takes its colour.
+    case shells(Int, ClosedWingAgent)
     case geminiMark
     case time(start: Date?, shells: Int, of: ClosedWingAgent)
     case spinner
-    case duration(String)
     case bars
     case miniBars
     case batteryBadge(showsIcon: Bool)
     case scriptMark
-    case scriptName(String)
     case scriptCount(Int)
     /// The script's last line of output: a fixed width, so new lines don't resize the wings.
     case scriptTime(Date)
@@ -117,22 +97,16 @@ enum ClosedWingPart: Equatable {
         case .check: return ClosedWingMetrics.check
         case .icons(_, let count, _): return ClosedWingMetrics.icons(count)
         case .dot: return 8
-        case .label(let text, _, _, _):
-            return min(ClosedWingLayout.labelCap, ClosedWingMetrics.text(text, 10, .medium) + 12)
-        case .shells(let count, let place, _): return ClosedWingMetrics.shells(count, small: place == .small)
+        case .shells(let count, _): return ClosedWingMetrics.shells(count, small: true)
         case .geminiMark: return ClosedWingLayout.geminiMarkSize
         case .time(let start, let shells, _):
             if shells > 0 { return ClosedWingMetrics.shells(shells, small: false) + (start == nil ? 0 : 4 + ClosedWingMetrics.elapsed) }
             return start == nil ? 0 : ClosedWingMetrics.elapsed
         case .spinner: return 8
-        // Durations draw in the monospaced design, which is wider than the proportional font;
-        // a wing sized to the narrower font wrapped "1.1s" as "1." over "1s".
-        case .duration(let text): return ClosedWingMetrics.monoText(text, 9)
         case .bars: return ClosedWingMetrics.bars
         case .miniBars: return ClosedWingMetrics.miniBars
         case .batteryBadge(let showsIcon): return ClosedWingMetrics.batteryBadge(showsIcon: showsIcon)
         case .scriptMark: return ClosedWingMetrics.agentIcon
-        case .scriptName(let name): return min(ClosedWingLayout.labelCap, ClosedWingMetrics.text(name, 10, .medium))
         case .scriptCount(let count): return ClosedWingMetrics.text("\(count)", 8, .semibold) + 8
         case .scriptTime: return ClosedWingMetrics.elapsed
         }
@@ -140,8 +114,8 @@ enum ClosedWingPart: Equatable {
 }
 
 struct ClosedWingLayout {
-    /// The id names the arrangement and the role, never the content: a tool name or count in it
-    /// would recreate the label's wipe and the elapsed timer on every change.
+    /// The id names the arrangement and the role, never the content: a count in it would recreate
+    /// the elapsed timer on every change.
     struct Item: Identifiable, Equatable {
         let id: String
         let part: ClosedWingPart
@@ -159,8 +133,6 @@ struct ClosedWingLayout {
         case airPods, media, battery, tether
     }
 
-    /// Both wings take the wider one's width, so a long name counts twice.
-    static let labelCap: CGFloat = 96
     static let geminiMarkSize: CGFloat = 10
     static let artworkSize: CGFloat = 20
     static let leftSpacing: CGFloat = 6
@@ -175,6 +147,8 @@ struct ClosedWingLayout {
     private(set) var takeover: Takeover?
     private(set) var isPairedWings = false
     private(set) var showsMediaMini = false
+    /// The tool at work. Too wide for a wing (both take the wider one's width): a change of it runs a
+    /// light along the notch.
     private(set) var sourceLabel = "Thinking"
 
     private static func width(_ items: [Item], spacing: CGFloat) -> CGFloat {
@@ -232,10 +206,9 @@ struct ClosedWingLayout {
         let shownCodexTool = codexShown ? codexTool : nil
         let isThinking = (claudeShown && claudeTool == nil) || (codexShown && codexTool == nil)
             || (geminiAlone && geminiTool == nil)
-        let toolName = geminiAlone ? geminiTool?.name : shownCodexTool?.name ?? claudeTool?.name
+        let toolName = geminiAlone ? geminiTool : shownCodexTool ?? claudeTool
         // Gemini beside a question from an idle Claude (one asked in chat) works on its own.
         let works = toolName != nil || isThinking || geminiOnLeft
-        let geminiLabel = geminiTool?.name ?? "Thinking"
 
         let isQuestionWait = claude.isQuestionWaiting || codex.isQuestionWaiting || gemini.isQuestionWaiting
         let codexQuestionOnLeft = codex.isQuestionWaiting && isPaired
@@ -252,9 +225,7 @@ struct ClosedWingLayout {
         let done = isLocked || isQuestionWait || needsPermission ? nil : input.done
         let airPods = isLocked || isQuestionWait || needsPermission ? nil : input.airPods
 
-        sourceLabel = isPaired ? (geminiOnLeft ? geminiLabel : codexTool?.name ?? "Thinking")
-            : (toolName ?? "Thinking")
-        let shownLabel = input.shownLabel.isEmpty ? sourceLabel : input.shownLabel
+        sourceLabel = (isPaired ? (geminiOnLeft ? geminiTool : codexTool) : toolName) ?? "Thinking"
 
         let claudeIcon = works && claudeShown && !codexShown && !geminiOnLeft && !geminiAlone
         let codexIcon = works && codexShown && !geminiOnLeft && !geminiAlone
@@ -262,6 +233,10 @@ struct ClosedWingLayout {
         let noShells = done != nil || isLocked
         let geminiShells = noShells ? 0 : gemini.shells
         let codexShells = noShells || !codexIcon ? 0 : codex.shells
+
+        func clock(_ agent: ClosedWingAgent, start: Date?, shells: Int) -> [Item] {
+            start != nil || shells > 0 ? [Item(id: "time", part: .time(start: start, shells: shells, of: agent))] : []
+        }
 
         // MARK: The agents' left wing
 
@@ -279,7 +254,6 @@ struct ClosedWingLayout {
             agentLeft = [Item(id: "done.\(done)", part: .mark(done, done: true)),
                          Item(id: "done.text", part: .doneText)]
         } else if works {
-            let tone: ClosedWingAgent = codexIcon ? .codex : geminiIcon ? .gemini : .claude
             if claudeIcon {
                 agentLeft.append(Item(id: "work.claude", part: .icons(.claude, count: claude.iconCount, leading: true)))
             } else if codexIcon {
@@ -289,20 +263,15 @@ struct ClosedWingLayout {
             } else {
                 agentLeft.append(Item(id: "work.dot", part: .dot(active: codex.isActive || claude.isActive || gemini.isActive)))
             }
-            let namesTool = isPaired ? (geminiOnLeft ? geminiTool != nil : codexTool != nil)
-                : toolName != nil || (geminiIcon && geminiTool != nil)
-            agentLeft.append(Item(id: "work.label", part: .label(shownLabel, strong: namesTool, tone: tone, paused: false)))
-            if geminiShells > 0, geminiIcon, geminiOnLeft {
-                agentLeft.append(Item(id: "work.geminiShells", part: .shells(geminiShells, .afterLabel, .gemini)))
-            }
-            if codexShells > 0, isPaired {
-                agentLeft.append(Item(id: "work.codexShells", part: .shells(codexShells, .afterLabel, .codex)))
+            // Alone, its time is on the right wing.
+            if isPaired {
+                agentLeft += geminiOnLeft ? clock(.gemini, start: gemini.turnStart, shells: geminiShells)
+                    : clock(.codex, start: codex.turnStart, shells: codexShells)
             }
         }
 
         // MARK: The agents' right wing
 
-        let claudeLabel = claudeTool?.name ?? "Thinking"
         let claudeWing = isPaired && !geminiOnRight && !claude.isQuestionWaiting
             && (codex.isQuestionWaiting || !needsPermission) && done == nil
         let geminiWing = geminiOnRight && !gemini.isQuestionWaiting && (codex.isQuestionWaiting || !needsPermission) && done == nil
@@ -316,14 +285,6 @@ struct ClosedWingLayout {
         var agentRight: [Item] = []
         var group = ""
         var spacing: CGFloat = 4
-        func running(_ prefix: String, start: Date?, shells: Int, of agent: ClosedWingAgent) -> [Item] {
-            (start != nil || shells > 0 ? [Item(id: prefix + "time", part: .time(start: start, shells: shells, of: agent))] : [])
-                + [Item(id: prefix + "spinner", part: .spinner)]
-        }
-        func finished(_ tool: ClosedWingInput.Tool, shells: Int, of agent: ClosedWingAgent) -> [Item] {
-            (shells > 0 ? [Item(id: "finished.shells", part: .shells(shells, .beforeDuration, agent))] : [])
-                + [Item(id: "finished.duration", part: .duration(tool.duration))]
-        }
         if isLocked {
             group = "locked"
             agentRight = [Item(id: "locked", part: .locked)]
@@ -343,44 +304,32 @@ struct ClosedWingLayout {
         } else if claudeWing {
             group = "claudeWing"
             spacing = 6
-            if claudeShells > 0 { agentRight.append(Item(id: "shells", part: .shells(claudeShells, .beforeLabel, .claude))) }
-            agentRight.append(Item(id: "label", part: .label(claudeLabel, strong: claudeTool != nil, tone: .claude, paused: false)))
+            agentRight = clock(.claude, start: claude.turnStart, shells: claudeShells)
             agentRight.append(Item(id: "icons", part: .icons(.claude, count: claude.iconCount, leading: false)))
             if geminiBesideClaude {
                 agentRight.append(Item(id: "geminiMark", part: .geminiMark))
-                if geminiShells > 0 { agentRight.append(Item(id: "geminiShells", part: .shells(geminiShells, .small, .gemini))) }
+                if geminiShells > 0 { agentRight.append(Item(id: "geminiShells", part: .shells(geminiShells, .gemini))) }
             }
         } else if geminiWing {
             group = "geminiWing"
             spacing = 6
-            if geminiShells > 0 { agentRight.append(Item(id: "shells", part: .shells(geminiShells, .beforeLabel, .gemini))) }
-            agentRight.append(Item(id: "label", part: .label(geminiLabel, strong: geminiTool != nil, tone: .gemini, paused: false)))
+            agentRight = clock(.gemini, start: gemini.turnStart, shells: geminiShells)
             agentRight.append(Item(id: "icons", part: .icons(.gemini, count: gemini.iconCount, leading: false)))
         } else if needsPermission {
             group = "needsOK"
             agentRight = [Item(id: "needsOK", part: .needsOK),
                           Item(id: "needsOK.mark", part: .mark(input.permissionAgent, done: false))]
             spacing = 6
-        } else if geminiAlone, geminiTool != nil {
-            group = "geminiTool"
-            agentRight = running("", start: gemini.turnStart, shells: geminiShells, of: .gemini)
-        } else if let tool = shownCodexTool {
-            group = "codexTool"
-            let shells = isPaired ? 0 : codexShells
-            agentRight = tool.isRunning ? running("running.", start: codex.turnStart, shells: shells, of: .codex)
-                : finished(tool, shells: shells, of: .codex)
-        } else if let tool = claudeTool {
-            group = "claudeTool"
-            agentRight = tool.isRunning ? running("running.", start: claude.turnStart, shells: claudeShells, of: .claude)
-                : finished(tool, shells: claudeShells, of: .claude)
-        } else if isThinking {
-            group = "thinking"
-            agentRight = running("", start: thinkingStart, shells: timeShells, of: timeShellsAgent)
+        } else if works {
+            group = "working"
+            // The time counting says it works; the spinner does while there is none.
+            agentRight = clock(timeShellsAgent, start: thinkingStart, shells: timeShells)
+                + (thinkingStart == nil ? [Item(id: "spinner", part: .spinner)] : [])
         }
 
         // A script fills the wings the agents leave empty, after anything that waits on the user.
         if let script = input.script, agentLeft.isEmpty, done == nil, !isQuestionWait, !needsPermission {
-            agentLeft = [Item(id: "script.mark", part: .scriptMark), Item(id: "script.name", part: .scriptName(script.name))]
+            agentLeft = [Item(id: "script.mark", part: .scriptMark)]
                 + (script.count > 1 ? [Item(id: "script.count", part: .scriptCount(script.count))] : [])
             if agentRight.isEmpty {
                 group = "script"

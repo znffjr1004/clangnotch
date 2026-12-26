@@ -265,7 +265,7 @@ struct SessionDetailView: View {
         let color: Color = progress > 0.9 ? NotchPalette.danger : progress > 0.7 ? NotchPalette.waiting : NotchPalette.ink.opacity(0.6)
         return HStack(spacing: 8) {
             if let modelName { modelLabel(modelName) }
-            Text("Context")
+            Text(L("컨텍스트", "Context"))
                 .font(.system(size: 10.5))
                 .foregroundColor(NotchPalette.ink.opacity(0.5))
             Capsule()
@@ -336,7 +336,7 @@ struct SessionDetailView: View {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 13))
                                 .foregroundColor(NotchPalette.done)
-                            Text("Done")
+                            Text(L("완료", "Done"))
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundColor(NotchPalette.ink.opacity(0.7))
                         }
@@ -464,8 +464,8 @@ struct SessionDetailView: View {
                                         Text(line)
                                             .font(.system(size: 10.5, design: .monospaced))
                                             .foregroundColor(NotchPalette.ink.opacity(0.55))
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
+                                            .lineLimit(8)
+                                            .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
                                 .textSelection(.enabled)
@@ -497,8 +497,8 @@ struct SessionDetailView: View {
             Text(line.text.isEmpty ? " " : line.text)
                 .foregroundColor(NotchPalette.ink.opacity(removed ? 0.5 : 0.9))
                 .strikethrough(removed, color: .red.opacity(0.5))
-                .lineLimit(1)
-                .truncationMode(.tail)
+                .lineLimit(8)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .font(.system(size: 11, design: .monospaced))

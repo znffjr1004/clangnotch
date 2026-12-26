@@ -4,6 +4,7 @@ struct SecuritySettingsTab: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var auditLog = AuditLogStore.shared
     @ObservedObject private var auditCenter = SecurityAuditCenter.shared
+    @State private var confirmingClear = false
 
     var body: some View {
         Form {
@@ -66,11 +67,14 @@ struct SecuritySettingsTab: View {
                         .font(.caption)
                         Spacer()
                         if !auditLog.entries.isEmpty {
-                            Button(L("기록 지우기", "Clear log")) {
-                                auditLog.clear()
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.red)
+                            Button(L("기록 지우기", "Clear log")) { confirmingClear = true }
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .confirmationDialog(L("보안 기록을 모두 지울까요?", "Clear the whole security log?"),
+                                                    isPresented: $confirmingClear) {
+                                    Button(L("기록 지우기", "Clear log"), role: .destructive) { auditLog.clear() }
+                                    Button(L("취소", "Cancel"), role: .cancel) {}
+                                }
                         }
                     }
                     .padding(.top, 2)

@@ -94,6 +94,11 @@ struct AboutSettingsTab: View {
                             .disabled(updates.isChecking)
                     }
                 }
+                if let note = updates.installNote {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 // Not when the update above is that same beta (a beta copy gets the next beta as
                 // an update): one row for it is enough.
                 if let beta = newerBeta, updates.availableVersion != beta.version, updates.readyVersion != beta.version {

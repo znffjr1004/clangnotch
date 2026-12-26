@@ -16,7 +16,7 @@ struct SidecarView: View {
                         .padding(.horizontal, 12)
                 }
                 if manager.devices.isEmpty {
-                    emptyState
+                    if manager.errorMessage == nil { emptyState }
                 } else {
                     // Two to a row; one iPad is a single low row, leaving the room to the 배치도.
                     if manager.devices.count == 1, let device = manager.devices.first {

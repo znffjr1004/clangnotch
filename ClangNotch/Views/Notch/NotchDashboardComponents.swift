@@ -6,9 +6,12 @@ enum NotchPalette {
     static let ink = dynamic(dark: .white, light: .black)
     static let inkInverse = dynamic(dark: .black, light: .white)
     /// Colour in the notch means a state, never an agent: waiting on the user, danger, done.
-    static let waiting = Color(red: 1.0, green: 0.74, blue: 0.24)
-    static let danger = Color(red: 1.0, green: 0.33, blue: 0.3)
-    static let done = Color(red: 0.32, green: 0.84, blue: 0.5)
+    /// Darker on a light notch, where the bright ones can't be read as text.
+    static let waiting = dynamic(dark: NSColor(red: 1.0, green: 0.74, blue: 0.24, alpha: 1), light: NSColor(red: 0.6, green: 0.38, blue: 0, alpha: 1))
+    static let danger = dynamic(dark: NSColor(red: 1.0, green: 0.33, blue: 0.3, alpha: 1), light: NSColor(red: 0.8, green: 0.13, blue: 0.11, alpha: 1))
+    static let done = dynamic(dark: NSColor(red: 0.32, green: 0.84, blue: 0.5, alpha: 1), light: NSColor(red: 0.05, green: 0.47, blue: 0.22, alpha: 1))
+    /// Under black text, the same on every look.
+    static let waitingFill = Color(red: 1.0, green: 0.74, blue: 0.24)
 
     private static func dynamic(dark: NSColor, light: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -55,6 +58,28 @@ struct NotchTileHeader<Trailing: View>: View {
         .lineLimit(1)
         .padding(.leading, 12)
         .frame(minHeight: 24)
+    }
+}
+
+/// A small text button whose target reaches past its words without moving them.
+struct NotchTextButton<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: Label
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            label
+                .padding(.horizontal, 7)
+                .padding(.vertical, 5)
+                .background(NotchPalette.ink.opacity(hovering && isEnabled ? 0.1 : 0), in: Capsule())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, -7)
+        .padding(.vertical, -5)
+        .onHover { hovering = $0 }
     }
 }
 
@@ -251,5 +276,29 @@ struct NotchNavigationButton: View {
         .accessibilityLabel(mode.label)
         .accessibilityValue(selected ? L("선택됨", "Selected") : "")
         .help(mode.label)
+    }
+}
+
+/// ⋯ at the end of the dock: the tabs hidden in 설정, or fewer again.
+struct NotchMoreTabsButton: View {
+    let open: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    private var title: String { open ? L("접기", "Show less") : L("숨긴 탭 보기", "Show hidden tabs") }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: open ? "chevron.left" : "ellipsis")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(NotchPalette.ink.opacity(hovering ? 0.85 : 0.5))
+                .frame(width: 36, height: 40)
+                .background(NotchPalette.ink.opacity(hovering ? 0.08 : 0), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(title)
+        .help(title)
     }
 }

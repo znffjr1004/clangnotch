@@ -30,6 +30,10 @@ final class MacLink {
     private(set) var workspaces = Workspaces(mac: "")
     private(set) var status: MobileStatus?
     private(set) var fetchedAt: Date?
+
+    /// Heard from the Mac within a few polls.
+    func isLive(at now: Date) -> Bool { fetchedAt.map { now.timeIntervalSince($0) < 15 } ?? false }
+
     private(set) var fetchError: String? {
         didSet { if oldValue != nil, fetchError == nil { reconnects += 1 } }
     }
@@ -357,22 +361,33 @@ final class MacLink {
         }
     }
 
-    /// Whether the Mac took it; it refuses one answered or gone in the meantime (409).
-    func answer(_ session: String, question: String, picks: [[String]]) async -> Bool {
-        if demo { return true }
-        guard let mac, let token = Keychain.token(),
-              let body = try? MobileWire.encoder.encode(MobileAnswerRequest(session: session, question: question, picks: picks)),
-              let response = try? await MacHTTP.send(host: mac.host, port: mac.port, method: "POST", path: "/answer",
-                                                     token: token, body: body) else { return false }
-        return response.status == 200
+    typealias Sent = MacHTTP.Sent
+
+    private func sendOnce(_ path: String, _ request: some Encodable) async -> Sent {
+        guard let mac, let token = Keychain.token(), let body = try? MobileWire.encoder.encode(request) else { return .notSent }
+        return await MacHTTP.sendOnce(host: mac.host, port: mac.port, path: path, token: token, body: body)
+    }
+
+    func answer(_ session: String, question: String, picks: [[String]]) async -> Sent {
+        if demo { return .taken }
+        return await sendOnce("/answer", MobileAnswerRequest(session: session, question: question, picks: picks))
     }
 
     // MARK: - Messages
 
-    private var drafts: [String: PromptDraft] = [:]
+    private var drafts: [String: PromptDraft] = [:] {
+        didSet {
+            let new = drafts.mapValues(\.withoutWords)
+            if new != wordlessDrafts { wordlessDrafts = new }
+        }
+    }
+    private var wordlessDrafts: [String: PromptDraft] = [:]
     private func draftKey(_ session: String) -> String { "\(mac?.host ?? "")\n\(session)" }
 
     func draft(_ session: String) -> PromptDraft { drafts[draftKey(session)] ?? PromptDraft() }
+
+    /// For the conversation: with `draft` every key typed would lay all its rows out again.
+    func draftWithoutWords(_ session: String) -> PromptDraft { wordlessDrafts[draftKey(session)] ?? PromptDraft() }
 
     func write(_ text: String, for session: String) {
         guard draft(session).text != text else { return }
@@ -408,6 +423,8 @@ final class MacLink {
 
     /// The whole request as the Mac limits it, not the text alone.
     func fits(_ text: String, session: String) -> Bool {
+        // No byte takes more than six in JSON: a message this short needs no encoding at each key.
+        if text.utf8.count * 6 + 1024 <= MobilePromptRequest.oldMaxBytes { return true }
         guard text.count <= MobilePromptRequest.maxCharacters else { return false }
         let request = MobilePromptRequest(session: session, text: text, requestID: UUID().uuidString,
                                           target: String(repeating: "0", count: 65), delivery: "queue")
@@ -730,27 +747,27 @@ final class MacLink {
         return try? MobileWire.decoder.decode(MobileScriptDetail.self, from: response.body)
     }
 
-    /// Whether the Mac started it; it refuses one already running (409) or gone (404).
-    func runScript(_ path: String, arguments: String) async -> Bool {
+    func runScript(_ path: String, arguments: String) async -> Sent {
         if demo {
             demoRun(path, arguments: arguments)
-            return true
+            return .taken
         }
-        let started = await sendScript("/scripts/run", MobileScriptRequest(path: path, arguments: arguments))?.status == 200
+        let sent = await sendOnce("/scripts/run", MobileScriptRequest(path: path, arguments: arguments))
         await refreshScripts()
-        return started
+        return sent
     }
 
-    func stopScript(_ path: String) async {
+    func stopScript(_ path: String) async -> Sent {
         if demo {
             if let index = scripts?.scripts.firstIndex(where: { $0.id == path }), scripts?.scripts[index].run?.running == true {
                 scripts?.scripts[index].run?.ended = Date()
                 scripts?.scripts[index].run?.stopped = true
             }
-            return
+            return .taken
         }
-        _ = await sendScript("/scripts/stop", MobileScriptRequest(path: path))
+        let sent = await sendOnce("/scripts/stop", MobileScriptRequest(path: path))
         await refreshScripts()
+        return sent
     }
 
     private func sendScript(_ path: String, _ request: MobileScriptRequest) async -> MacHTTP.Reply? {
@@ -1559,14 +1576,21 @@ final class MacLink {
         }
         let cachedHistory = history
             .filter { $0.value.complete }
+            .sorted { ($0.value.events.first?.at ?? .distantPast) > ($1.value.events.first?.at ?? .distantPast) }
             .prefix(12)
             .map { CachedHistory(place: $0.key, read: $0.value, tag: historyTags[$0.key]) }
         let snapshot = Snapshot(status: status, statusTag: statusTag, fetchedAt: fetchedAt,
                                 activity: activity, activityTag: activityTag, activityFetchedAt: activityFetchedAt,
                                 history: cachedHistory.isEmpty ? nil : cachedHistory, historyDays: historyDays)
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? MobileWire.encoder.encode(snapshot).write(to: url, options: .atomic)
+        // It can be over a megabyte, at every change the Mac sends: not while the lists scroll.
+        Self.snapshotQueue.async {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? MobileWire.encoder.encode(snapshot).write(to: url, options: .atomic)
+        }
     }
+
+    /// One at a time and in order, the removal too: a write under way can't bring the file back.
+    private static let snapshotQueue = DispatchQueue(label: "ClangNotchMobile.snapshot", qos: .utility)
 
     private func restoreSnapshot() {
         let data = Self.snapshotURL.flatMap { try? Data(contentsOf: $0) }
@@ -1589,8 +1613,10 @@ final class MacLink {
     }
 
     private func forgetSnapshot() {
-        if let url = Self.snapshotURL { try? FileManager.default.removeItem(at: url) }
-        if let legacy = Self.legacySnapshotURL { try? FileManager.default.removeItem(at: legacy) }
+        let files = [Self.snapshotURL, Self.legacySnapshotURL].compactMap { $0 }
+        Self.snapshotQueue.async {
+            for file in files { try? FileManager.default.removeItem(at: file) }
+        }
     }
 
     func refreshNetwork() async {

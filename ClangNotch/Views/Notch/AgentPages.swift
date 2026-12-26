@@ -172,6 +172,7 @@ struct AgentsPageBar: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(NotchPressButtonStyle())
+                .accessibilityAddTraits(picked ? .isSelected : [])
             }
         }
         .fixedSize()
@@ -199,6 +200,7 @@ struct NotchChoice: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(picked ? .isSelected : [])
             }
         }
         .notchChoiceGroup()

@@ -35,13 +35,13 @@
 </table>
 
 - Works with Claude Code (CLI, desktop app, VS Code), Codex (CLI, desktop app) and Gemini (Antigravity CLI and app). It reads the session files they already write, so there's nothing to set up
-- The closed notch shows the running tool, and a dropdown comes down when a reply finishes or an agent is waiting on you
+- The closed notch shows which agent is working and for how long, and a dropdown comes down when a reply finishes or an agent is waiting on you
 - 5-hour and weekly limits, daily token usage, and sessions on SSH hosts
 - On your iPhone and iPad too, with ClangNotch Mobile (beta): send messages, answer questions, approve commands
 
 ## More in the notch
 
-Tabs you can turn off individually in Settings.
+Tabs you can turn off individually in Settings, or keep behind the bar's ⋯.
 
 <table>
 <tr>
@@ -69,7 +69,7 @@ Tabs you can turn off individually in Settings.
 **Agents**
 
 - Live status for Claude Code (CLI, desktop app, VS Code), Codex (CLI, desktop app) and Gemini (Antigravity CLI and app), read from `~/.claude/projects`, `~/.codex/sessions` and `~/.gemini`
-- The closed notch shows the running tool, then Done with a checkmark when a turn ends
+- The closed notch shows which agent is working and for how long, then Done with a checkmark when a turn ends
 - When a turn ends, a dropdown comes down with the first line of the reply, how long it took, and Open terminal / Open app to jump to the session's terminal tab or app
 - Respond to permission requests, `AskUserQuestion` prompts, and questions at the end of an agent's reply right from the notch (Gemini included). To answer Codex questions from the notch, turn on **Settings → Codex → Advanced → Answer Codex questions from the notch**
 - Risky commands from Claude Code and Codex pause in the notch for review before running, even when permissions are skipped. Commands that already ran are checked too, and a reply that omits one is flagged

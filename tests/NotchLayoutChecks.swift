@@ -8,11 +8,59 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String = "Check fail
     }
 }
 
+/// Leaving a question whose field is open gives the keyboard back, or the notch would stay open.
+@MainActor
+func checkTypingEndsWithItsQuestion() {
+    let draft = QuestionDraft()
+    var holds = false
+    let options = [AgentInputOption(label: "A", description: "")]
+    let view = QuestionOptionsView(draft: draft, questions: ["1", "2"].map { AgentInputQuestion(header: "", question: $0, options: options, multiSelect: true) },
+                                   sourceName: "Claude", accentColor: .orange, onSubmit: { _ in }, allowsCustom: true)
+        .environment(\.notchTyping) { typing, _ in holds = typing }
+    let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 420, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.alphaValue = 0
+    window.contentView = NSHostingView(rootView: view)
+    window.orderBack(nil)
+    defer { window.close() }
+    func spin(_ seconds: Double = 0.3) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+    spin()
+    // Up from the bottom: the row to type in is the lowest one that takes the keyboard.
+    for y in stride(from: 10, to: 400, by: 8) where !holds {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: 120, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+            spin(0.03)
+        }
+    }
+    check(holds, "Its field takes the keyboard")
+    draft.type("typed", in: 0, multiSelect: true)
+    draft.step = 1
+    spin()
+    check(!holds, "The next question: the keyboard goes back")
+    check(draft.customText[0] == "typed" && draft.picks[0] == [QuestionDraft.custom], "and the answer stays")
+}
+
+/// Tabs hidden in 설정 wait behind the bar's ⋯.
+func checkHiddenTabs() {
+    let hidden = NotchMode.hidden(from: "speed,ai,folder,battery")
+    check(hidden == [.speed, .battery], "Agents always has its tab")
+    check(NotchMode.hidden(from: "speed,keyboardLock") == [.speed, .keyboardLock])
+    check(NotchMode.hidden(from: "speed,keyboardLock", keyboardLocked: true) == [.speed], "the unlock control stays while the keyboard is blocked")
+    let tabs: [NotchMode] = [.ai, .speed, .volume, .battery, .tray]
+    check(NotchMode.bar(tabs, hidden: hidden, open: false, active: .ai) == [.ai, .volume, .tray])
+    check(NotchMode.bar(tabs, hidden: hidden, open: true, active: .ai) == [.ai, .volume, .tray, .speed, .battery], "⋯ adds the hidden ones at the end")
+    check(NotchMode.bar(tabs, hidden: hidden, open: false, active: .battery) == [.ai, .volume, .tray, .battery], "the one on screen has its tab")
+    check(NotchMode.bar(tabs, hidden: [], open: false, active: .ai) == tabs)
+}
+
 @main
 struct NotchLayoutChecks {
     @MainActor
     static func main() async throws {
         _ = NSApplication.shared
+        checkTypingEndsWithItsQuestion()
+        checkHiddenTabs()
         let expected: [NotchMode: CGFloat] = [
             .ai: 720, .clipboard: 720,
             .volume: 600, .battery: 600, .speed: 600,
@@ -110,7 +158,7 @@ struct NotchLayoutChecks {
         check(waitingWithClaude.leftVisible && waitingWithClaude.claudeOnRight, "A waiting Codex question must not hide Claude's normal right wing")
         let answerWidth = ClosedWingPart.answer(.codex).width
         check(waitingWithClaude.leftWidth >= answerWidth + ClosedWingPart.mark(.codex, done: false).width
-              && waitingWithClaude.rightWidth > answerWidth, "Answer and Claude must each reserve their own content width")
+              && waitingWithClaude.rightWidth >= ClosedWingPart.icons(.claude, count: 1, leading: false).width, "Answer and Claude must each reserve their own content width")
         let pairedAnswer = waitingWithClaude.leftWidth
         wings.settings.showSourceCodex = false
         check(wings.layout().leftVisible && !wings.layout().claudeOnRight, "A hidden Codex source must leave Claude in its single-agent layout")
@@ -118,6 +166,12 @@ struct NotchLayoutChecks {
         wings.codexManager.pendingInputRequests.removeAll()
         wings.codexManager.state.isThinking = true
         check(wings.layout().leftVisible && wings.layout().claudeOnRight, "The existing two-active-agent layout must stay intact")
+        wings.claudeCodeManager.state.turnStartTime = Date()
+        wings.codexManager.state.turnStartTime = Date()
+        let iconAndTime = ClosedWingPart.icons(.codex, count: 1, leading: true).width + 6 + ClosedWingPart.time(start: Date(), shells: 0, of: .codex).width
+        check(wings.layout().leftWidth == iconAndTime && wings.layout().rightWidth == iconAndTime, "Two agents at work: each side its icon and its time")
+        wings.claudeCodeManager.state.turnStartTime = nil
+        wings.codexManager.state.turnStartTime = nil
         let claudeWait = ClaudeInputRequest(id: "claude-wait", input: ["questions": [["question": "Claude 답변 대기"]]])
         wings.claudeCodeManager.pendingInputRequests = [claudeWait]
         wings.claudeCodeManager.state.activeTools = [ClaudeToolExecution(id: "claude-wait", toolName: "AskUserQuestion", argument: nil, startTime: Date())]
@@ -166,6 +220,19 @@ struct NotchLayoutChecks {
         wings.claudeCodeManager.pendingInputRequests.removeAll()
         wings.claudeCodeManager.state.activeTools.removeAll()
         wings.airPodsWingContent = nil
+        // Icon and time only: the wings are as wide whatever tool runs, and once it ends.
+        wings.claudeCodeManager.state.turnStartTime = Date()
+        wings.claudeCodeManager.state.isThinking = true
+        let thinking = wings.layout()
+        check(thinking.leftWidth == ClosedWingPart.icons(.claude, count: 1, leading: true).width, "An agent at work shows its icon alone on the left")
+        check(thinking.rightWidth == ClosedWingPart.time(start: Date(), shells: 0, of: .claude).width, "and its time alone on the right")
+        for tool in ["Bash", "mcp__a-server__a_tool_with_a_very_long_name"] {
+            wings.claudeCodeManager.state.activeTools = [ClaudeToolExecution(id: "tool", toolName: tool, argument: nil, startTime: Date())]
+            check(wings.layout().leftWidth == thinking.leftWidth && wings.layout().rightWidth == thinking.rightWidth, "\(tool) must not widen the notch")
+        }
+        wings.claudeCodeManager.state.activeTools.removeAll()
+        wings.claudeCodeManager.state.turnStartTime = nil
+        wings.claudeCodeManager.state.isThinking = false
         // 셸 표시: the shells go to the right wing's inner start; Claude's left wing keeps its width.
         wings.claudeCodeManager.state.isThinking = true
         let noShells = wings.layout()
@@ -207,8 +274,8 @@ struct NotchLayoutChecks {
               && three.rightWidth == hidden.rightWidth + 16 && three.leftWidth == hidden.leftWidth,
               "All three: Codex left, Claude right, Gemini's small icon (6 + 10 pt) riding Claude's wing")
         wings.settings.showSourceGemini = true
-        // Each agent's shells on its own wing, the row's 6 pt from the label.
-        let two = ClosedShellCount.width(for: 2) + 6
+        // Each agent's shells on its own wing: 4 pt before its time, or alone in the row's 6 pt.
+        let two = ClosedShellCount.width(for: 2)
         wings.geminiWingShells = 2
         let threeShells = wings.layout()
         check(threeShells.rightWidth == three.rightWidth + 6 + ClosedShellCount.width(for: 2, small: true) && threeShells.leftWidth == three.leftWidth,
@@ -217,20 +284,20 @@ struct NotchLayoutChecks {
         let besideCodex = wings.layout()
         wings.geminiWingShells = 0
         let besideCodexNone = wings.layout()
-        check(besideCodex.geminiOnRight && besideCodex.rightWidth == besideCodexNone.rightWidth + two && besideCodex.leftWidth == besideCodexNone.leftWidth,
+        check(besideCodex.geminiOnRight && besideCodex.rightWidth == besideCodexNone.rightWidth + two + 4 && besideCodex.leftWidth == besideCodexNone.leftWidth,
               "Beside Codex, Gemini's shells lead its right wing")
         wings.codexManager.state.isThinking = false
         wings.claudeCodeManager.state.isThinking = true
         let besideClaudeNone = wings.layout()
         wings.geminiWingShells = 2
         let besideClaude = wings.layout()
-        check(besideClaude.geminiIcon && besideClaude.leftWidth == besideClaudeNone.leftWidth + two && besideClaude.rightWidth == besideClaudeNone.rightWidth,
-              "Beside Claude, Gemini's shells follow its label on the left; Claude's wing keeps its width")
+        check(besideClaude.geminiIcon && besideClaude.leftWidth == besideClaudeNone.leftWidth + two + 4 && besideClaude.rightWidth == besideClaudeNone.rightWidth,
+              "Beside Claude, Gemini's shells come before its time on the left; Claude's wing keeps its width")
         wings.geminiWingShells = 0
         wings.claudeWingShells = 2
         let claudeBesideGemini = wings.layout()
         wings.claudeWingShells = 0
-        check(claudeBesideGemini.leftWidth == besideClaudeNone.leftWidth && claudeBesideGemini.rightWidth == besideClaudeNone.rightWidth + two,
+        check(claudeBesideGemini.leftWidth == besideClaudeNone.leftWidth && claudeBesideGemini.rightWidth == besideClaudeNone.rightWidth + two + 6,
               "Claude's shells lead Claude's wing, not Gemini's")
         wings.claudeCodeManager.state.isThinking = false
         let aloneNone = wings.layout()

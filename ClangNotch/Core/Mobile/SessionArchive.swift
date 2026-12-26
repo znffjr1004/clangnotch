@@ -81,6 +81,17 @@ actor SessionArchive {
         return found
     }
 
+    /// Where a finished conversation goes on; nil when that isn't known to be on this Mac. Codex's
+    /// transcripts from an SSH host are mirrored here, and name a folder of the host's. Gemini CLI's
+    /// name none: `workspace` is the one in its prompt history.
+    static func resumeFolder(_ transcript: String?, workspace: String? = nil) -> String? {
+        guard let transcript, isLocal(transcript),
+              let folder = workspace ?? ClaudeCodeManager.extractCwd(from: URL(fileURLWithPath: transcript)) else { return nil }
+        return SessionLaunch.isFolder(folder) ? folder : nil
+    }
+
+    static func isLocal(_ transcript: String) -> Bool { CodexSession.remoteHost(of: URL(fileURLWithPath: transcript)) == nil }
+
     private static func modified(_ file: URL) -> Date? {
         (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
     }

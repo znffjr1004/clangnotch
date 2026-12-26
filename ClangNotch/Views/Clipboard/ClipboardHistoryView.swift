@@ -10,6 +10,9 @@ struct ClipboardHistoryView: View {
 
     @State private var pickedID: UUID?
     @State private var copiedID: UUID?
+    /// Clicked, but its image file is gone.
+    @State private var failedID: UUID?
+    @State private var confirmingClear = false
     @State private var copiedResetTask: Task<Void, Never>?
 
     /// Pinned first, each part newest first.
@@ -39,7 +42,7 @@ struct ClipboardHistoryView: View {
                     list
                         .frame(width: 340)
                     if let picked {
-                        ClipboardPreview(item: picked, copied: copiedID == picked.id, manager: manager)
+                        ClipboardPreview(item: picked, copied: copiedID == picked.id, failed: failedID == picked.id, manager: manager)
                     }
                 }
             }
@@ -58,9 +61,9 @@ struct ClipboardHistoryView: View {
                 VStack(spacing: 3) {
                     ForEach(orderedItems) { item in
                         ClipboardRow(item: item, picked: item.id == picked?.id, manager: manager) {
-                            manager.copyToClipboard(item)
+                            let copied = manager.copyToClipboard(item)
                             pickedID = item.id
-                            showCopied(item.id)
+                            showCopied(item.id, copied)
                         }
                     }
                 }
@@ -83,17 +86,21 @@ struct ClipboardHistoryView: View {
                 .foregroundColor(NotchPalette.ink.opacity(0.4))
             Spacer(minLength: 0)
             if manager.items.contains(where: { !$0.isPinned }) {
-                Button {
+                // It can't be undone, and a dialog would take the keyboard from the app in front.
+                NotchTextButton {
+                    guard confirmingClear else { confirmingClear = true; return }
+                    confirmingClear = false
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { manager.clearUnpinned() }
                 } label: {
-                    Text(manager.items.contains(where: \.isPinned) ? L("고정 빼고 지우기", "Clear unpinned") : L("모두 지우기", "Clear all"))
+                    Text(confirmingClear ? L("한 번 더 눌러 지우기", "Click again to clear")
+                         : manager.items.contains(where: \.isPinned) ? L("고정 빼고 지우기", "Clear unpinned") : L("모두 지우기", "Clear all"))
                         .font(.system(size: 10.5))
-                        .foregroundColor(NotchPalette.ink.opacity(0.5))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .contentShape(Rectangle())
+                        .foregroundColor(confirmingClear ? NotchPalette.danger : NotchPalette.ink.opacity(0.5))
                 }
-                .buttonStyle(.plain)
+                .task(id: confirmingClear) {
+                    guard confirmingClear, (try? await Task.sleep(for: .seconds(3))) != nil else { return }
+                    confirmingClear = false
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -101,13 +108,15 @@ struct ClipboardHistoryView: View {
         .padding(.bottom, 8)
     }
 
-    private func showCopied(_ id: UUID) {
+    private func showCopied(_ id: UUID, _ copied: Bool) {
         copiedResetTask?.cancel()
-        copiedID = id
+        copiedID = copied ? id : nil
+        failedID = copied ? nil : id
         copiedResetTask = Task {
-            try? await Task.sleep(for: .seconds(1.2))
+            try? await Task.sleep(for: .seconds(copied ? 1.2 : 3))
             guard !Task.isCancelled else { return }
             copiedID = nil
+            failedID = nil
         }
     }
 }
@@ -150,6 +159,7 @@ private struct ClipboardRow: View {
             .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
         .buttonStyle(NotchPressButtonStyle())
+        .accessibilityAddTraits(picked ? .isSelected : [])
         // Laid over the row, not nested in its button, so pin and delete never also copy the item.
         .overlay(alignment: .trailing) {
             if hovering && !picked {
@@ -187,6 +197,7 @@ private struct ClipboardRow: View {
 private struct ClipboardPreview: View {
     let item: ClipboardItem
     let copied: Bool
+    let failed: Bool
     let manager: ClipboardManager
     @Environment(\.notchTabCompact) private var compact
 
@@ -212,6 +223,11 @@ private struct ClipboardPreview: View {
                     Label(L("복사됨", "Copied"), systemImage: "checkmark")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(NotchPalette.done)
+                        .transition(.opacity)
+                } else if failed {
+                    Label(L("이미지 파일이 없어 복사 못함", "Not copied, the image file is gone"), systemImage: "exclamationmark.triangle")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(NotchPalette.danger)
                         .transition(.opacity)
                 }
             }
@@ -239,7 +255,7 @@ private struct ClipboardPreview: View {
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .notchTile()
-        .animation(.smooth(duration: 0.2), value: copied)
+        .animation(.smooth(duration: 0.2), value: copied || failed)
         .task(id: item.id) {
             image = nil
             guard let file = item.pictureFile else { return }
@@ -369,5 +385,6 @@ func timeAgo(_ date: Date) -> String {
     let seconds = Int(-date.timeIntervalSinceNow)
     if seconds < 60 { return L("방금", "now") }
     if seconds < 3600 { return L("\(seconds / 60)분 전", "\(seconds / 60)m ago") }
-    return L("\(seconds / 3600)시간 전", "\(seconds / 3600)h ago")
+    if seconds < 86400 { return L("\(seconds / 3600)시간 전", "\(seconds / 3600)h ago") }
+    return L("\(seconds / 86400)일 전", "\(seconds / 86400)d ago")
 }

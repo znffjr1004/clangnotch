@@ -78,6 +78,7 @@ struct ApprovalCard: View {
                             .foregroundStyle(.secondary)
                             .frame(width: 26, height: 26)
                             .background(Circle().fill(Color.primary.opacity(0.1)))
+                            .touchArea()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(L("닫기", "Close"))

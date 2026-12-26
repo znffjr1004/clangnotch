@@ -252,7 +252,9 @@ struct SessionConversationView: View {
             Text(line.isEmpty ? " " : line)
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundColor(NotchPalette.ink.opacity(tint == nil ? 0.55 : 0.92))
-                .lineLimit(1)
+                // Wrapped, but a minified line doesn't fill the page.
+                .lineLimit(8)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 1.5)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -13,6 +13,7 @@ struct MobileTransportChecks {
         async let stopped: Void = stoppedWhileWaiting()
         _ = await (phone, mac, stopped)
         await strangers()
+        await sentOnce()
         print("MobileTransportChecks passed")
     }
 
@@ -40,6 +41,23 @@ struct MobileTransportChecks {
             try? await Task.sleep(for: .seconds(0.2))
             precondition(asked.count == 1, "a request is sent once")
         }
+    }
+
+    /// "It may have got there" and "it didn't" are told apart: only the second is safe to send again.
+    static func sentOnce() async {
+        func outcome(_ port: UInt16) async -> MacHTTP.Sent {
+            await MacHTTP.sendOnce(host: "127.0.0.1", port: port, path: "/answer", token: "t", body: Data("{}".utf8))
+        }
+        for (reply, expected) in [("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", MacHTTP.Sent.taken),
+                                  ("HTTP/1.1 409 Conflict\r\nContent-Length: 0\r\n\r\n", .refused),
+                                  ("HTTP/1.1 200 OK\r\nContent-Le", .unknown)] {
+            let sent = await outcome(answering(reply).port)
+            precondition(sent == expected, "\(expected), not \(sent)")
+        }
+        let (listener, port) = taken()
+        close(listener)
+        let sent = await outcome(port)
+        precondition(sent == .notSent, "nobody listens: \(sent)")
     }
 
     static func reply(to text: String) async -> MacHTTP.Reply? {

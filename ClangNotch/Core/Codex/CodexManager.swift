@@ -614,11 +614,13 @@ final class CodexManager: ObservableObject {
                 self?.scanForSessions()
             }
         }
+        sessionScanTimer?.tolerance = 2
         shellTimer = Timer.scheduledTimer(withTimeInterval: Self.shellRefreshEvery, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshBackgroundShells()
             }
         }
+        shellTimer?.tolerance = 0.5
     }
 
     // MARK: - Background shells
@@ -751,6 +753,7 @@ final class CodexManager: ObservableObject {
                 self?.refreshRateLimitsIfDue()
             }
         }
+        rateLimitRefreshTimer?.tolerance = 30
     }
 
     /// Timer path only. A spent weekly window can't change before it resets, so the

@@ -7,10 +7,6 @@ extension ClosedWingMetrics {
         return ceil((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
-    static func monoText(_ text: String, _ size: CGFloat) -> CGFloat {
-        ceil((text as NSString).size(withAttributes: [.font: NSFont.monospacedSystemFont(ofSize: size, weight: .regular)]).width)
-    }
-
     static var batteryIcon: CGFloat { ClosedLowBatteryBadge.wingIconWidth }
     static var agentIcon: CGFloat { ClosedAgentIconStack.iconSize }
     static func icons(_ count: Int) -> CGFloat { ClosedAgentIconStack.width(for: count) }

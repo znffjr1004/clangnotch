@@ -72,7 +72,7 @@ private struct OpenTerminalRow: View {
             }
             Spacer(minLength: 6)
             VStack(alignment: .trailing, spacing: 3) {
-                Text(terminal.lastActive, format: .relative(presentation: .numeric))
+                Ago(date: terminal.lastActive)
                     .font(TextStep.body)
                     .foregroundStyle(Color.primary.opacity(0.65))
                 if terminal.sessionID == nil { Text(L("새 터미널", "New terminal")).supportText() }

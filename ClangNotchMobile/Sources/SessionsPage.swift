@@ -167,7 +167,7 @@ private struct RecentWork: View {
                 AgentMark(agent: finish.agent, size: 18)
                 Text(finish.agent.name).font(.subheadline.weight(.medium)).foregroundStyle(Color.primary.opacity(0.8))
                 Spacer(minLength: 6)
-                Text(finish.finished, format: .relative(presentation: .numeric)).font(TextStep.body).foregroundStyle(Color.primary.opacity(0.65))
+                Ago(date: finish.finished).font(TextStep.body).foregroundStyle(Color.primary.opacity(0.65))
             }
             Text(finish.title).font(.headline).lineLimit(1).padding(.top, wide ? 15 : 9)
             HStack(spacing: 8) {
@@ -403,7 +403,10 @@ struct SessionGroups: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 0) {
                             Text([session.agent.name, session.app, session.host].compactMap { $0 }.joined(separator: " · "))
-                            if let last = session.lastActivity { Text(" · ") + Text(last, format: .relative(presentation: .numeric)) }
+                            if let last = session.lastActivity {
+                                Text(" · ")
+                                Ago(date: last)
+                            }
                         }
                         .font(TextStep.body.weight(.medium))
                         .foregroundStyle(Color.primary.opacity(0.65))
@@ -554,7 +557,7 @@ private struct SessionRow: View {
                 .font(TextStep.toggle)
                 .foregroundStyle(StatePalette.done)
         } else if session.state == .idle {
-            if let last = session.lastActivity { Text(last, format: .relative(presentation: .numeric)).font(TextStep.body).foregroundStyle(Color.primary.opacity(0.65)) }
+            if let last = session.lastActivity { Ago(date: last).font(TextStep.body).foregroundStyle(Color.primary.opacity(0.65)) }
         } else {
             HStack(spacing: 5) {
                 Image(systemName: "waveform").accessibilityLabel(L("작업 중", "Working"))

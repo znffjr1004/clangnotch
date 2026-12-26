@@ -24,6 +24,9 @@ final class SecurityAuditCenter: ObservableObject {
         var ranWhileOff = false
         let projectName: String?
         let detectedAt: Date
+        /// A held call: when it is decided without an answer, and whether it runs then.
+        var deadline: Date?
+        var runsOnTimeout = false
 
         var primarySignal: AuditSignal {
             signals.max(by: { $0.severity < $1.severity }) ?? signals[0]
@@ -855,7 +858,9 @@ final class SecurityAuditCenter: ObservableObject {
             isPreExecution: true,
             canHandOffToTerminal: canHandOff,
             projectName: projectName,
-            at: now
+            at: now,
+            deadline: now.addingTimeInterval(waitLimit),
+            runsOnTimeout: runsOnTimeout
         )
     }
 
@@ -1305,7 +1310,7 @@ final class SecurityAuditCenter: ObservableObject {
     private func emitAlert(id: String, agent: PermissionRequestItem.Agent, sessionId: String,
                            finding: AuditFinding, isSubagent: Bool, isPreExecution: Bool,
                            canHandOffToTerminal: Bool = false, ranWhileOff: Bool = false,
-                           projectName: String?, at now: Date) {
+                           projectName: String?, at now: Date, deadline: Date? = nil, runsOnTimeout: Bool = false) {
         let alert = Alert(
             id: id,
             agent: agent,
@@ -1321,7 +1326,9 @@ final class SecurityAuditCenter: ObservableObject {
             canHandOffToTerminal: canHandOffToTerminal,
             ranWhileOff: ranWhileOff,
             projectName: projectName,
-            detectedAt: now
+            detectedAt: now,
+            deadline: deadline,
+            runsOnTimeout: runsOnTimeout
         )
         insert(alert)
         let sessionKey = Self.sessionKey(agent: agent, sessionId: sessionId)

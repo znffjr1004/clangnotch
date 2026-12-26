@@ -108,6 +108,7 @@ final class GeminiManager: ObservableObject {
                         self?.scanForSessions()
                     }
                 }
+                scanTimer?.tolerance = 2
             }
         } else {
             if let file = GeminiHooks.configFile {
@@ -695,6 +696,7 @@ final class GeminiManager: ObservableObject {
             pollTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.poll() }
             }
+            pollTimer?.tolerance = 0.2
         } else if !working {
             pollTimer?.invalidate()
             pollTimer = nil
@@ -774,7 +776,8 @@ final class GeminiManager: ObservableObject {
         let changed = modified != transcriptDates[id]
         guard changed || force else { return }
         transcriptDates[id] = modified
-        let summary = GeminiTranscript.read(session.transcript)
+        // A hook asks again with nothing written since: the state is new, the file isn't.
+        let summary = changed ? GeminiTranscript.read(session.transcript) : summaries[id]
         if let summary { summaries[id] = summary }
         turns.update(id) { state in
             Self.apply(summary, to: &state, refreshTool: state.isTurnInProgress)

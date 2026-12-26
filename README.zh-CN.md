@@ -39,13 +39,13 @@
 </table>
 
 - 支持 Claude Code（CLI、桌面客户端、VS Code）、Codex（CLI、桌面客户端）和 Gemini（Antigravity CLI 及应用）。直接读取它们本地已生成的会话文件，开箱即用，无需配置
-- 刘海收起时显示当前运行的工具，回复完成或 Agent 等待你回应时会滑出下拉卡片
+- 刘海收起时显示正在工作的 Agent 和已用时间，回复完成或 Agent 等待你回应时会滑出下拉卡片
 - 查看 5 小时和每周额度、每日 Token 用量以及 SSH 远程主机上的会话
 - 搭配 ClangNotch Mobile（测试版），在 iPhone 和 iPad 上也能使用：发送消息、回答问题、审批命令
 
 ## 刘海里的更多功能
 
-每个标签页都可以在设置中单独关闭。
+每个标签页都可以在设置中单独关闭，或收进底栏的 ⋯。
 
 <table>
 <tr>
@@ -73,7 +73,7 @@
 **Agents**
 
 - 实时追踪 Claude Code（CLI、桌面客户端、VS Code）、Codex（CLI、桌面客户端）和 Gemini（Antigravity CLI 及应用）的运行状态，直接读取 `~/.claude/projects`、`~/.codex/sessions` 和 `~/.gemini`
-- 刘海收起时显示当前运行的工具，一轮回复结束后显示 Done 和对勾
+- 刘海收起时显示正在工作的 Agent 和已用时间，一轮回复结束后显示 Done 和对勾
 - 一轮回复结束后会滑出下拉卡片，展示回复首行与耗时，并提供 Open terminal / Open app 按钮，一键跳转回对应会话的终端标签页或应用
 - 可直接在刘海里响应权限请求、`AskUserQuestion` 交互提示，以及 Agent 回复末尾的提问（包括 Gemini）。如需在刘海中回答 Codex 的问题，请开启 **Settings → Codex → Advanced → Answer Codex questions from the notch**
 - Claude Code 和 Codex 触发的危险命令会在执行前被暂时拦截，等待你在刘海中确认，即使跳过了权限检查也不例外。已执行的命令同样会被检查，如果回复中未提及某条已执行的命令，也会标记出来

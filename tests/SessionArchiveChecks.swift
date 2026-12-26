@@ -6,6 +6,8 @@ struct SessionArchiveChecks {
         if CommandLine.arguments.contains("--real") { return await real() }
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: home) }
+        try checkNewestDate(home)
+        try checkResumeFolder(home)
         let now = Date(), format = ISO8601DateFormatter()
         func write(_ path: String, daysAgo: Double, _ lines: [[String: Any]]) throws {
             let file = home.appendingPathComponent(path)
@@ -59,6 +61,44 @@ struct SessionArchiveChecks {
         let one = await events.read(sessions, only: "claude:Terminal:/w/my/app#long", history: true, now: now)
         precondition(one.events.count == 4 && one.since["claude:Terminal:/w/my/app#long"] == .distantPast, "opened alone, it is read whole")
         print("SessionArchiveChecks passed")
+    }
+
+    /// A finished conversation goes on in a terminal only where its folder is known and on this Mac.
+    static func checkResumeFolder(_ home: URL) throws {
+        let project = home.appendingPathComponent("two words").path
+        try FileManager.default.createDirectory(atPath: project, withIntermediateDirectories: true)
+        func transcript(_ name: String, _ line: String) throws -> String {
+            let file = home.appendingPathComponent(name)
+            try Data((line + "\n").utf8).write(to: file)
+            return file.path
+        }
+        let claude = try transcript("claude.jsonl", #"{"type":"user","cwd":"\#(project)"}"#)
+        let codex = try transcript("codex.jsonl", #"{"type":"session_meta","payload":{"id":"a","cwd":"\#(project)"}}"#)
+        let gone = try transcript("gone.jsonl", #"{"type":"user","cwd":"\#(project)/gone"}"#)
+        let gemini = try transcript("gemini.jsonl", #"{"step_index":0}"#)
+        precondition(SessionArchive.resumeFolder(claude) == project && SessionArchive.resumeFolder(codex) == project, "its transcript's folder")
+        precondition(SessionArchive.resumeFolder(gemini, workspace: project) == project, "Gemini CLI: its prompt history's")
+        precondition(SessionArchive.resumeFolder(gemini, workspace: "") == nil, "one the history doesn't have")
+        precondition(SessionArchive.resumeFolder(gone) == nil && SessionArchive.resumeFolder(nil) == nil, "no folder, or no transcript")
+        // The same path can be on both machines; the thread is only on the host.
+        let mirrored = CodexSession.remoteMirrorRoot.appendingPathComponent("host/rollout.jsonl").path
+        precondition(SessionArchive.isLocal(codex) && !SessionArchive.isLocal(mirrored))
+        precondition(SessionArchive.resumeFolder(mirrored, workspace: project) == nil, "an SSH host's never opens here")
+    }
+
+    /// The newest dated line, however long it is and wherever the reads cut it.
+    static func checkNewestDate(_ home: URL) throws {
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let file = home.appendingPathComponent("dates.jsonl")
+        let old = #"{"timestamp":"2026-01-01T00:00:00.000Z"}"#, undated = #"{"type":"mode"}"#
+        for size in [0, 5_000, 16_300, 16_384, 40_000, 90_000, 700_000] {
+            let new = #"{"text":""# + String(repeating: "가", count: size / 3) + #"","timestamp":"2026-02-02T00:00:00.000Z"}"#
+            for after in ["", undated + "\n", String(repeating: undated + "\n", count: 3_000)] {
+                try Data("\(old)\n\(new)\n\(after)".utf8).write(to: file)
+                let found = ClaudeCodeManager.newestLineTimestamp(in: file)
+                precondition(found == ISO8601DateFormatter().date(from: "2026-02-02T00:00:00Z"), "\(size) \(after.count): \(String(describing: found))")
+            }
+        }
     }
 
     static func real() async {

@@ -30,17 +30,42 @@ struct QuestionOptionsView: View {
     var scale: CGFloat = 1
     var onStep: ((Int) -> Void)? = nil
     var allowsCustom = false
+    /// The questions scroll and the footer stays under them: 보내기 must never be out of sight.
+    var scrolls = false
     @Environment(\.notchTyping) private var notchTyping
     @State private var typingID = UUID()
     @State private var editing: Int?
     @FocusState private var fieldFocused: Bool
     @State private var advancing = false
+    @State private var hovered: Int?
 
     private var canSend: Bool {
         questions.indices.allSatisfy { draft.picks[$0]?.isEmpty == false }
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 10 * scale) {
+            if scrolls {
+                ScrollView(.vertical) { blocks }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollIndicatorsFlash(onAppear: true)
+            } else {
+                blocks
+            }
+            footer
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { onStep?(draft.step) }
+        .onChange(of: draft.step) { _, now in
+            // Its field is hidden now: still holding the keyboard, it would hold the notch open.
+            if editing != nil { stopTyping() }
+            onStep?(now)
+        }
+        // The keyboard goes back with the question (answered, folded, replaced).
+        .onDisappear { if editing != nil { notchTyping(false, typingID) } }
+    }
+
+    private var blocks: some View {
         VStack(alignment: .leading, spacing: 10 * scale) {
             if onSubmit != nil, !questions.isEmpty {
                 // All laid out, one shown: the dropdown is sized once for the tallest. It
@@ -65,13 +90,8 @@ struct QuestionOptionsView: View {
                     .font(.system(size: 11 * scale))
                     .foregroundColor(NotchPalette.ink.opacity(0.7))
             }
-            footer
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onAppear { onStep?(draft.step) }
-        .onChange(of: draft.step) { _, now in onStep?(now) }
-        // The keyboard goes back with the question (answered, folded, replaced).
-        .onDisappear { if editing != nil { notchTyping(false, typingID) } }
     }
 
     private func questionBlock(_ question: AgentInputQuestion, index: Int) -> some View {
@@ -92,9 +112,10 @@ struct QuestionOptionsView: View {
                 ForEach(Array(question.options.enumerated()), id: \.offset) { optionIndex, option in
                     if onSubmit != nil {
                         optionButton(option, picked: draft.picks[index]?.contains(optionIndex) == true,
-                                     multiSelect: question.multiSelect) {
+                                     multiSelect: question.multiSelect, hovered: hovered == optionIndex) {
                             pick(optionIndex, in: index, multiSelect: question.multiSelect)
                         }
+                        .onHover { hover($0, optionIndex) }
                         .popIn(.rise, delay: Double(min(optionIndex, 6)) * 0.035)
                     } else {
                         HStack(alignment: .top, spacing: 5) {
@@ -123,16 +144,21 @@ struct QuestionOptionsView: View {
                 .foregroundColor(picked ? accentColor : NotchPalette.ink.opacity(0.4))
             if editing == index {
                 TextField(L("직접 입력", "Type an answer"),
-                          text: Binding(get: { draft.customText[index] ?? "" }, set: { draft.customText[index] = $0 }))
+                          text: Binding(get: { draft.customText[index] ?? "" }, set: { draft.type($0, in: index, multiSelect: multiSelect) }))
                     .textFieldStyle(.plain)
                     .font(.system(size: 11.5 * scale, weight: .medium))
                     .foregroundColor(NotchPalette.ink)
                     .focused($fieldFocused)
                     .onSubmit { commitCustom(index, multiSelect: multiSelect) }
                     .onExitCommand { stopTyping() }
-                Text(L("↩ 보내기", "↩ Send"))
-                    .font(.system(size: 10.5 * scale))
-                    .foregroundColor(NotchPalette.ink.opacity(0.5))
+                Button { commitCustom(index, multiSelect: multiSelect) } label: {
+                    Text(multiSelect ? L("↩ 확인", "↩ OK")
+                                     : index < questions.count - 1 ? L("↩ 다음", "↩ Next") : L("↩ 보내기", "↩ Send"))
+                        .font(.system(size: 10.5 * scale))
+                        .foregroundColor(NotchPalette.ink.opacity(text.isEmpty ? 0.35 : 0.7))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             } else {
                 Text(text.isEmpty ? L("직접 입력…", "Type an answer…") : text)
                     .font(.system(size: 11.5 * scale, weight: .medium))
@@ -144,18 +170,29 @@ struct QuestionOptionsView: View {
         .padding(.horizontal, 12 * scale)
         .padding(.vertical, 8 * scale)
         .notchPiece(RoundedRectangle(cornerRadius: 10 * scale, style: .continuous),
-                    fill: picked ? accentColor.opacity(0.2) : NotchPalette.ink.opacity(0.06),
+                    fill: picked ? accentColor.opacity(0.2) : NotchPalette.ink.opacity(hovered == QuestionDraft.custom ? 0.12 : 0.06),
                     tint: picked ? accentColor.opacity(0.3) : nil, slab: true)
         .overlay(RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
             .stroke(editing == index ? accentColor.opacity(0.7) : picked ? accentColor.opacity(0.7) : .clear, lineWidth: 1.2))
         .contentShape(Rectangle())
-        .onTapGesture {
-            guard editing != index else { return }
-            editing = index
-            notchTyping(true, typingID)
-            // Once the field is there.
-            DispatchQueue.main.async { fieldFocused = true }
-        }
+        .onHover { hover($0, QuestionDraft.custom) }
+        .onTapGesture { startTyping(index) }
+        // One button until it is a field.
+        .accessibilityElement(children: editing == index ? .contain : .combine)
+        .accessibilityAddTraits(editing == index ? [] : picked ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { startTyping(index) }
+    }
+
+    private func hover(_ inside: Bool, _ option: Int) {
+        if inside { hovered = option } else if hovered == option { hovered = nil }
+    }
+
+    private func startTyping(_ index: Int) {
+        guard editing != index else { return }
+        editing = index
+        notchTyping(true, typingID)
+        // Once the field is there.
+        DispatchQueue.main.async { fieldFocused = true }
     }
 
     private func stopTyping() {
@@ -230,7 +267,7 @@ struct QuestionOptionsView: View {
                         .padding(.horizontal, 14)
                         .frame(height: 28 * scale)
                         .notchPiece(RoundedRectangle(cornerRadius: 10, style: .continuous),
-                                    fill: ready ? accentColor : NotchPalette.ink.opacity(0.08))
+                                    fill: ready ? NotchPalette.waitingFill : NotchPalette.ink.opacity(0.08))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -260,7 +297,7 @@ struct QuestionOptionsView: View {
         }
     }
 
-    private func optionButton(_ option: AgentInputOption, picked: Bool, multiSelect: Bool,
+    private func optionButton(_ option: AgentInputOption, picked: Bool, multiSelect: Bool, hovered: Bool,
                               action: @escaping () -> Void) -> some View {
         // The whole row takes the click as its own tap gesture, not a Button: a Button under
         // the surface's tap gesture only took clicks on its circle, the label's text passing
@@ -286,14 +323,14 @@ struct QuestionOptionsView: View {
         .padding(.horizontal, 12 * scale)
         .padding(.vertical, 8 * scale)
         .notchPiece(RoundedRectangle(cornerRadius: 10 * scale, style: .continuous),
-                    fill: picked ? accentColor.opacity(0.2) : NotchPalette.ink.opacity(0.06),
+                    fill: picked ? accentColor.opacity(0.2) : NotchPalette.ink.opacity(hovered ? 0.12 : 0.06),
                     tint: picked ? accentColor.opacity(0.3) : nil, slab: true)
         .overlay(RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
             .stroke(picked ? accentColor.opacity(0.7) : .clear, lineWidth: 1.2))
         .contentShape(RoundedRectangle(cornerRadius: 10 * scale, style: .continuous))
         .onTapGesture(perform: action)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { action() }
     }
 
@@ -323,7 +360,7 @@ struct QuestionOptionsView: View {
         for (index, question) in questions.enumerated() {
             // The typed answer last, after the options picked with it.
             let labels = (draft.picks[index] ?? []).sorted { $0 == QuestionDraft.custom ? false : $1 == QuestionDraft.custom ? true : $0 < $1 }
-                .map { $0 == QuestionDraft.custom ? draft.customText[index] ?? "" : question.options[$0].label }
+                .map { $0 == QuestionDraft.custom ? (draft.customText[index] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : question.options[$0].label }
             answers[question.question] = question.multiSelect ? labels : labels.first
         }
         onSubmit(answers)

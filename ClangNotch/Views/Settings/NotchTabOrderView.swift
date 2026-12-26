@@ -9,6 +9,7 @@ struct NotchTabOrderView: View {
     @State private var rowHeights: [NotchMode: CGFloat] = [:]
 
     private var modes: [NotchMode] { NotchMode.order(from: settings.notchModeOrder) }
+    private var hidden: Set<NotchMode> { NotchMode.hidden(from: settings.notchHiddenModes) }
 
     private var needsAccessibility: String {
         keyboardLock.hasAccessibilityPermission ? "" : L(" \(AccessibilityAccess.name) 권한 필요.", " Needs \(AccessibilityAccess.name).")
@@ -23,6 +24,10 @@ struct NotchTabOrderView: View {
                                     what: L("\(AccessibilityAccess.name) 권한 없음. 아래 키보드 잠금을 사용할 수 없음.",
                                             "Without \(AccessibilityAccess.name), Keyboard lock below does nothing."))
         }
+        Text(L("드래그로 순서 변경. 눈 아이콘을 끄면 하단 바의 ⋯ 안으로 숨김.",
+               "Drag to reorder. Turn off the eye to keep a tab behind ⋯ in the bar."))
+            .font(.caption)
+            .foregroundStyle(.secondary)
         List {
             ForEach(modes) { mode in
                 HStack(spacing: 10) {
@@ -31,6 +36,7 @@ struct NotchTabOrderView: View {
                         .foregroundStyle(.tertiary)
                     SettingsIconTile(symbol: Self.symbol(mode), tint: Self.tint(mode), size: 24)
                     row(mode)
+                    if mode != .ai { eye(mode) }
                 }
                 .padding(.vertical, 3)
                 .settingsRow("tab." + mode.rawValue)
@@ -52,6 +58,22 @@ struct NotchTabOrderView: View {
         .frame(height: modes.reduce(0) { $0 + (rowHeights[$1] ?? Self.rowHeight) })
         .id("notchTabs")
         .onAppear { audioCaptureGranted = AudioCapturePermission.isGranted }
+    }
+
+    private func eye(_ mode: NotchMode) -> some View {
+        let isHidden = hidden.contains(mode)
+        let title = isHidden ? L("하단 바에 표시", "Show in the bar") : L("하단 바에서 숨기기", "Hide from the bar")
+        return Button {
+            settings.notchHiddenModes = hidden.symmetricDifference([mode]).map(\.rawValue).sorted().joined(separator: ",")
+        } label: {
+            Image(systemName: isHidden ? "eye.slash" : "eye")
+                .foregroundStyle(isHidden ? .tertiary : .secondary)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(mode.label), \(title)")
+        .help(title)
     }
 
     private static let rowHeight: CGFloat = 46

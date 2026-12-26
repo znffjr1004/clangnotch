@@ -13,9 +13,8 @@ struct SpeedTestView: View {
         switch manager.phase {
         // 0 means "no trustworthy live figure yet" (an upload stays quiet while its socket buffer fills).
         case .download, .upload: return manager.liveMbps > 0 ? manager.liveMbps : nil
-        case .finished: return manager.downloadMbps
-        case .ping: return nil
-        case .idle, .failed: return nil
+        case .finished, .failed: return manager.downloadMbps
+        case .idle, .ping: return nil
         }
     }
 
@@ -50,7 +49,7 @@ struct SpeedTestView: View {
     }
 
     private var verdict: SpeedVerdict? {
-        manager.isRunning ? nil : SpeedVerdict(download: manager.downloadMbps, upload: manager.uploadMbps, ping: manager.latencyMs)
+        manager.isRunning || manager.phase == .failed ? nil : SpeedVerdict(download: manager.downloadMbps, upload: manager.uploadMbps, ping: manager.latencyMs)
     }
 
     private var content: some View {
@@ -192,7 +191,7 @@ struct SpeedTestView: View {
     private func networkRow(large: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Image(systemName: "wifi")
+                Image(systemName: network.wired ? "cable.connector" : "wifi")
                     .font(.system(size: large ? 15 : 11, weight: .semibold))
                 Text(network.name)
                     .font(.system(size: large ? (compact ? 16 : 17) : 11, weight: large ? .semibold : .medium))
@@ -386,7 +385,7 @@ struct SpeedPeekHeader: View {
             Spacer()
 
             HStack(spacing: 4) {
-                Image(systemName: "wifi")
+                Image(systemName: network.wired ? "cable.connector" : "wifi")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundColor(NotchPalette.ink.opacity(0.35))
                 Text(network.name)

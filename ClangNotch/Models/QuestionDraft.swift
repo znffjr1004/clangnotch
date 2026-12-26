@@ -9,6 +9,17 @@ final class QuestionDraft: ObservableObject {
     @Published var customText: [Int: String] = [:]
     @Published var step = 0
     static let custom = -1
+
+    /// A blank field is no answer. In a multiple choice what is typed counts as it is typed, along
+    /// with the ticks; a single choice takes it at Return, which moves on.
+    func type(_ text: String, in question: Int, multiSelect: Bool) {
+        customText[question] = text
+        if text.allSatisfy(\.isWhitespace) {
+            picks[question]?.remove(Self.custom)
+        } else if multiSelect {
+            picks[question, default: []].insert(Self.custom)
+        }
+    }
 }
 
 @MainActor

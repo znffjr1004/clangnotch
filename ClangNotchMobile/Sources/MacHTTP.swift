@@ -36,6 +36,24 @@ enum MacHTTP {
         }
     }
 
+    /// What became of something that is sent once.
+    enum Sent {
+        case taken
+        /// Answered, started or gone in the meantime.
+        case refused
+        /// No answer came back: it may have got there.
+        case unknown
+        case notSent
+    }
+
+    static func sendOnce(host: String, port: UInt16, path: String, token: String, body: Data) async -> Sent {
+        do {
+            return try await send(host: host, port: port, method: "POST", path: path, token: token, body: body).status == 200 ? .taken : .refused
+        } catch {
+            return (error as? Failure)?.sent == true ? .unknown : .notSent
+        }
+    }
+
     /// One request and its reply, confined to its queue.
     private final class Exchange: @unchecked Sendable {
         private let connection: NWConnection

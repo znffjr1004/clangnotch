@@ -52,6 +52,7 @@ public final class UICoordinator: ObservableObject {
         mouseTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.updateCursorState(tick: true) }
         }
+        mouseTimer?.tolerance = 0.05
     }
 
     /// The drag pasteboard's count while no button was down. Taken at the press, it missed drags:
@@ -131,7 +132,9 @@ public final class UICoordinator: ObservableObject {
         // catcher (the Dock's stacks, which leave that pasteboard alone). The catcher takes every
         // drag over it, so it covers only the menu bar beside the notch, where no app takes drops:
         // lower down it would take a Safari tab or an upload from the window under it.
-        let bar = panel.screen.map { max($0.frame.maxY - $0.visibleFrame.maxY, $0.safeAreaInsets.top) } ?? 0
+        // Only a held button puts the catcher up, and asking the screen for its menu bar costs more
+        // than all the rest of a mouse move.
+        let bar = down ? panel.screen.map { max($0.frame.maxY - $0.visibleFrame.maxY, $0.safeAreaInsets.top) } ?? 0 : 0
         let reach = CGRect(x: f.midX - Self.fileDragReach.width / 2, y: f.maxY - inset - max(bar, 24),
                            width: Self.fileDragReach.width, height: max(bar, 24) + inset)
         // Over the notch (the drop dropdown) the notch panel takes the drop.
@@ -145,7 +148,8 @@ public final class UICoordinator: ObservableObject {
             NotificationCenter.default.post(name: .notchFileDragNear, object: near)
         }
 
-        panel.ignoresMouseEvents = !over
+        // Set again unchanged, it still asks WindowServer: on a move only when it differs.
+        if tick || panel.ignoresMouseEvents == over { panel.ignoresMouseEvents = !over }
         if over != cursorOverNotch {
             cursorOverNotch = over
             NotificationCenter.default.post(
@@ -213,6 +217,10 @@ public final class UICoordinator: ObservableObject {
         }
     }
 
+    /// A field in the notch has the keyboard right now: folding the notch would hand the rest of
+    /// what is being typed to the app in front.
+    var isTyping: Bool { notchPanel.map { $0.acceptsTyping && $0.isKeyWindow } ?? false }
+
     /// How far the island floats under the top edge, 0 without it. Cached for the cursor check,
     /// which runs on every mouse move; set where the panel is placed.
     private var islandInset: CGFloat = 0
@@ -242,6 +250,7 @@ public final class UICoordinator: ObservableObject {
         fullScreenPollTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.applyFullScreenVisibility() }
         }
+        fullScreenPollTimer?.tolerance = 0.2
     }
 
     private func applyFullScreenVisibility() {

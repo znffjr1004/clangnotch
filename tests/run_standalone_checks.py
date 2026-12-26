@@ -95,7 +95,7 @@ def _method(source, name):
 
 _claude = (root / "ClangNotch/Core/ClaudeCode/ClaudeCodeManager.swift").read_text()
 SESSION_FILES = "import SQLite3\nenum ClaudeCodeManager {\n" + "".join(_method(_claude, name) for name in (
-    "    nonisolated static func latestTitle(", "    nonisolated static func extractCwd(", "    struct ProjectFolder:",
+    "    nonisolated static func latestTitle(", "    nonisolated static func newestLineTimestamp(", "    nonisolated static func extractCwd(", "    struct ProjectFolder:",
     "    nonisolated static func projectFolders(", "    struct Transcript:", "    nonisolated private static func transcripts(",
 )).replace("nonisolated ", "") + "    private static let cwdSearchBytes = 16 << 20\n}\nenum CodexManager {\n" + _method(
     _codex, "    nonisolated static func stateNames(").replace("nonisolated ", "") + "}\n"
@@ -257,7 +257,7 @@ checks = [
     ("SessionMarksChecks", ["ClangNotch/Models/FileEditWatch.swift", "ClangNotch/Models/GitHead.swift",
                             "ClangNotch/Shared/Claude/ClaudeTurnReader.swift", "ClangNotch/Shared/Models/ClaudeCodeModels.swift",
                             "ClangNotch/Shared/Models/AgentInputModels.swift", "ClangNotch/Shared/Models/JSONLLine.swift"], L),
-    ("QuestionQueueChecks", ["ClangNotch/Models/QuestionQueue.swift"], ""),
+    ("QuestionQueueChecks", ["ClangNotch/Models/QuestionQueue.swift", "ClangNotch/Models/QuestionDraft.swift"], ""),
     ("ChatQuestionChecks", ["ClangNotch/Shared/Models/ChatQuestionDetector.swift"], ""),
     ("ChatQuestionCenterChecks", ["ClangNotch/Core/Permission/ChatQuestionCenter.swift",
                                   "ClangNotch/Shared/Models/ChatQuestionDetector.swift"],
@@ -335,7 +335,7 @@ checks = [
                                 *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                   for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                                 *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L),
-    ("SessionArchiveChecks", ["ClangNotch/Core/Mobile/SessionArchive.swift", "ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotchMobile/Sources/PassedAnswer.swift", "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/MobileDocuments.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
+    ("SessionArchiveChecks", ["ClangNotch/Core/Mobile/SessionArchive.swift", "ClangNotch/Core/Mobile/SessionLaunch.swift", "ClangNotch/Core/Mobile/ActivityEvents.swift", "ClangNotchMobile/Sources/PassedAnswer.swift", "ClangNotch/Core/Mobile/MobileTranscriptReader.swift", "ClangNotch/Core/Mobile/MobileFileChanges.swift", "ClangNotch/Core/Mobile/MobileDocuments.swift", "ClangNotch/Core/Mobile/PromptText.swift", "ClangNotch/Core/Mobile/MobileWire.swift",
                                 *[str(f.relative_to(root)) for part in ("Claude", "Codex", "Gemini", "Models")
                                   for f in sorted((root / "ClangNotch/Shared" / part).glob("*.swift"))],
                                 *[str(f.relative_to(root)) for f in sorted((root / "ClangNotch/Shared/Hooks").glob("*.swift"))]], L + SESSION_FILES),

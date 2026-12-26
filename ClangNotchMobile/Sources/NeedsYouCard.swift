@@ -40,9 +40,9 @@ struct NeedsYouCard: View {
                 }
             }
             QuestionPicker(question: question, accent: StateInk.waiting, sent: $sent) { picks in
-                guard await link.answer(session.id, question: question.id, picks: picks) else { return false }
-                await link.refresh()
-                return true
+                let sent = await link.answer(session.id, question: question.id, picks: picks)
+                if sent != .notSent { await link.refresh() }
+                return sent
             }
             if opens {
                 NavigationLink(value: AgentsRoute.conversation(session.id)) {

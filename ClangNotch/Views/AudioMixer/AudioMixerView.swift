@@ -174,7 +174,7 @@ private struct AppFader: View {
         .accessibilityValue("\(Int(shown * 100))%")
         .accessibilityAdjustableAction { direction in
             if call {
-                manager.toggleCallMute(app)
+                if callMuted == (direction == .increment) { manager.toggleCallMute(app) }
                 return
             }
             switch direction {

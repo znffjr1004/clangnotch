@@ -249,9 +249,9 @@ struct MediaControlsRow: View {
     var body: some View {
         ZStack {
             HStack(spacing: 34) {
-                control("backward.fill", size: 19) { NowPlayingMonitor.shared.send(.prev) }
-                control(playing.isPlaying ? "pause.fill" : "play.fill", size: 25) { NowPlayingMonitor.shared.send(.toggle) }
-                control("forward.fill", size: 19) { NowPlayingMonitor.shared.send(.next) }
+                control("backward.fill", L("이전 곡", "Previous song"), size: 19) { NowPlayingMonitor.shared.send(.prev) }
+                control(playing.isPlaying ? "pause.fill" : "play.fill", playing.isPlaying ? L("일시정지", "Pause") : L("재생", "Play"), size: 25) { NowPlayingMonitor.shared.send(.toggle) }
+                control("forward.fill", L("다음 곡", "Next song"), size: 19) { NowPlayingMonitor.shared.send(.next) }
             }
             HStack {
                 switch leading {
@@ -275,7 +275,7 @@ struct MediaControlsRow: View {
         }
     }
 
-    private func control(_ symbol: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+    private func control(_ symbol: String, _ name: String, size: CGFloat, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .medium))
@@ -285,6 +285,7 @@ struct MediaControlsRow: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(name)
     }
 }
 
@@ -354,6 +355,7 @@ struct FadingLine: View {
     @State private var room: CGFloat = 0
     @State private var shift: CGFloat = 0
     @State private var moving = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let gap: CGFloat = 36
     private static let speed: CGFloat = 30   // points a second
@@ -387,7 +389,7 @@ struct FadingLine: View {
                                      .init(color: .black, location: overflows ? 0.88 : 1),
                                      .init(color: overflows ? .clear : .black, location: 1)],
                              startPoint: .leading, endPoint: .trailing))
-        .task(id: "\(text)|\(overflows)|\(Int(textWidth))") { await flow() }
+        .task(id: "\(text)|\(overflows)|\(Int(textWidth))|\(reduceMotion)") { await flow() }
     }
 
     /// One copy's length at a time: the copy stands exactly where the original began, so the
@@ -396,7 +398,7 @@ struct FadingLine: View {
         var still = Transaction()
         still.disablesAnimations = true
         withTransaction(still) { shift = 0; moving = false }
-        guard overflows else { return }
+        guard overflows, !reduceMotion else { return }
         try? await Task.sleep(for: .seconds(1.4))
         let distance = textWidth + Self.gap
         let duration = Double(distance / Self.speed)
@@ -489,6 +491,12 @@ private struct MediaTimeline: View {
             }
             .font(.system(size: 12, weight: .medium).monospacedDigit())
             .foregroundStyle(.secondary)
+            .accessibilityElement()
+            .accessibilityLabel(L("재생 위치", "Playback position"))
+            .accessibilityValue("\(Self.clock(position)) / \(Self.clock(duration))")
+            .accessibilityAdjustableAction { direction in
+                NowPlayingMonitor.shared.seek(to: min(duration, max(0, position + (direction == .increment ? 10 : -10))))
+            }
         }
         .animation(.easeOut(duration: 0.15), value: scrub == nil)
     }
@@ -516,6 +524,7 @@ struct AudioOutputMenu: View {
         }
         .buttonStyle(.plain)
         .help(L("출력 기기", "Sound output"))
+        .accessibilityLabel(L("출력 기기", "Sound output"))
     }
 }
 
@@ -554,9 +563,9 @@ struct NotchBandNowPlaying: View {
                 Color.clear.frame(width: housingWidth + 16)
                 HStack(spacing: 4) {
                     AudioOutputMenu(size: 13)
-                    control("backward.fill", size: 11) { NowPlayingMonitor.shared.send(.prev) }
-                    control(playing.isPlaying ? "pause.fill" : "play.fill", size: 13) { NowPlayingMonitor.shared.send(.toggle) }
-                    control("forward.fill", size: 11) { NowPlayingMonitor.shared.send(.next) }
+                    control("backward.fill", L("이전 곡", "Previous song"), size: 11) { NowPlayingMonitor.shared.send(.prev) }
+                    control(playing.isPlaying ? "pause.fill" : "play.fill", playing.isPlaying ? L("일시정지", "Pause") : L("재생", "Play"), size: 13) { NowPlayingMonitor.shared.send(.toggle) }
+                    control("forward.fill", L("다음 곡", "Next song"), size: 11) { NowPlayingMonitor.shared.send(.next) }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -564,7 +573,7 @@ struct NotchBandNowPlaying: View {
         }
     }
 
-    private func control(_ symbol: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+    private func control(_ symbol: String, _ name: String, size: CGFloat, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .medium))
@@ -573,6 +582,7 @@ struct NotchBandNowPlaying: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(name)
     }
 }
 
@@ -744,5 +754,12 @@ struct MediaVolumeRow: View {
         }
         .foregroundStyle(.secondary)
         .animation(.easeOut(duration: 0.12), value: band.dragging)
+        .accessibilityElement()
+        .accessibilityLabel(L("음량", "Volume"))
+        .accessibilityValue("\(Int((reading.fraction * 100).rounded()))%")
+        .accessibilityAdjustableAction { direction in
+            band.drag(to: min(1, max(0, reading.fraction + (direction == .increment ? 0.05 : -0.05))))
+            band.endDrag()
+        }
     }
 }

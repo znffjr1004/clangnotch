@@ -106,9 +106,7 @@ struct StatusView: View {
 
     private var macName: some View {
         HStack(spacing: 8) {
-            Circle()
-                .fill(link.fetchError == nil ? StatePalette.done : StatePalette.danger)
-                .frame(width: 7, height: 7)
+            LinkDot(link: link)
             Text(name).font(.headline).lineLimit(1)
         }
         .fixedSize()
@@ -174,8 +172,11 @@ struct StatusView: View {
                     }
                 }
             }
-            if let error = link.fetchError {
-                Text(error).font(TextStep.body).foregroundStyle(StatePalette.danger)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if let error = link.fetchError {
+                    Text(error).font(TextStep.body).foregroundStyle(StatePalette.danger)
+                }
+                StaleLine(link: link, always: link.fetchError != nil, titled: !(page == .sessions && agent == nil))
             }
         }
         .padding(.horizontal, wide ? Self.margin : 4)
@@ -256,6 +257,34 @@ struct StatusView: View {
     }
 }
 
+/// Whether what shows is the Mac's word of now: a saved reading stays grey until it answers.
+private struct LinkDot: View {
+    let link: MacLink
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { context in
+            Circle()
+                .fill(link.fetchError != nil ? StatePalette.danger : link.isLive(at: context.date) ? StatePalette.done : Color.secondary)
+                .frame(width: 7, height: 7)
+        }
+    }
+}
+
+/// How old an old reading is, under the titles: beside the limits' choice there is no room for the
+/// 업데이트 line, and an error takes that line's place.
+private struct StaleLine: View {
+    let link: MacLink
+    let always: Bool
+    /// The titles' own row has the line.
+    let titled: Bool
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { context in
+            if always || !titled && !link.isLive(at: context.date) { UpdatedLine(link: link) }
+        }
+    }
+}
+
 /// Reads the link itself, as `FetchedLine`.
 private struct UpdatedLine: View {
     let link: MacLink
@@ -274,7 +303,9 @@ private struct UpdatedLine: View {
 
     private static func text(_ seconds: Int) -> String {
         if seconds < 10 { return L("방금 업데이트", "Just updated") }
-        return seconds < 60 ? L("\(seconds)초 전", "\(seconds)s ago") : L("\(seconds / 60)분 전", "\(seconds / 60)m ago")
+        if seconds < 60 { return L("\(seconds)초 전", "\(seconds)s ago") }
+        if seconds < 3600 { return L("\(seconds / 60)분 전", "\(seconds / 60)m ago") }
+        return seconds < 86_400 ? L("\(seconds / 3600)시간 전", "\(seconds / 3600)h ago") : L("\(seconds / 86_400)일 전", "\(seconds / 86_400)d ago")
     }
 }
 

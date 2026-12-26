@@ -165,6 +165,7 @@ struct AgentHistoryView: View {
     /// agent:id of the rows on 세션; those open here, the others in their app or terminal.
     let listed: Set<String>
     let openSession: (SessionDetailTarget) -> Void
+    let onLeave: () -> Void
     @ObservedObject private var feed = HistoryFeed.shared
     @ObservedObject private var log = AgentActivityLog.shared
     @ObservedObject private var settings = AppSettings.shared
@@ -322,13 +323,12 @@ struct AgentHistoryView: View {
             let finish = log.finishes.first { $0.sessionKey == entry.session }
             let isListed = listed.contains(entry.session)
             Button { open(entry, finish: finish, listed: isListed) } label: {
-                HistoryRow(entry: entry, named: named, copied: resumer.copied != nil && resumer.copied == finish?.id,
+                HistoryRow(entry: entry, named: named, note: finish.flatMap { resumer.note(on: $0) },
                            first: entry.id == entries.first?.id, last: entry.id == entries.last?.id)
             }
             .buttonStyle(NotchHoverButtonStyle(cornerRadius: 14))
             .allowsHitTesting(isListed || finish != nil)
-            .help(isListed ? L("세션 화면 열기", "Open the session")
-                  : finish?.inApp == true ? L("앱에서 이어 가기", "Continue in the app") : L("재개 명령 복사", "Copy the command that resumes it"))
+            .help(isListed ? L("세션 화면 열기", "Open the session") : SessionResumer.help(finish))
         }
     }
 
@@ -341,7 +341,7 @@ struct AgentHistoryView: View {
             }
             openSession(SessionDetailTarget(agent: agent, sessionId: String(entry.session.dropFirst(entry.agent.rawValue.count + 1))))
         } else if let finish {
-            resumer.resume(finish)
+            resumer.resume(finish, onLeave: onLeave)
         }
     }
 }
@@ -350,7 +350,7 @@ private struct HistoryRow: View {
     let entry: HistoryEntry
     /// With the session's title, which a group's heading has already.
     let named: Bool
-    let copied: Bool
+    let note: SessionResumer.Note?
     let first: Bool
     let last: Bool
     @Environment(\.notchSurfaceLook) private var look
@@ -387,10 +387,10 @@ private struct HistoryRow: View {
             }
             Spacer(minLength: 6)
             HStack(spacing: 4) {
-                Image(systemName: copied ? "doc.on.doc.fill" : entry.type.symbol).font(.system(size: 10))
-                Text(copied ? L("복사됨", "Copied") : entry.mark ?? entry.type.title).font(.system(size: 11, weight: .semibold))
+                Image(systemName: note?.symbol ?? entry.type.symbol).font(.system(size: 10))
+                Text(note?.text ?? entry.mark ?? entry.type.title).font(.system(size: 11, weight: .semibold))
             }
-            .foregroundStyle(copied ? NotchPalette.done : entry.type.color(look))
+            .foregroundStyle(note != nil ? NotchPalette.done : entry.type.color(look))
             .fixedSize()
         }
         .lineLimit(1)

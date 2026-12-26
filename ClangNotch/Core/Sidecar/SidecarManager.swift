@@ -53,6 +53,7 @@ final class SidecarManager: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
+        timer?.tolerance = 0.4
     }
 
     func stopWhenNotBusy() {

@@ -7,10 +7,10 @@ struct QuestionPicker: View {
     let question: MobileQuestion
     let accent: Color
     @Binding var sent: Bool
-    let send: ([[String]]) async -> Bool
+    let send: ([[String]]) async -> MacLink.Sent
     @State private var picks: [Int: [String]] = [:]
     @State private var sending = false
-    @State private var refused = false
+    @State private var trouble: MacLink.Sent?
 
     private var readOnly: Bool { question.readOnly == true }
     private var complete: Bool { question.parts.indices.allSatisfy { !(picks[$0] ?? []).isEmpty } }
@@ -41,8 +41,8 @@ struct QuestionPicker: View {
                 .buttonStyle(.plain)
                 .disabled(!complete || sending)
             }
-            if refused {
-                Text(L("보내지 못함.", "Couldn't send."))
+            if let trouble {
+                Text(Self.line(trouble))
                     .bodyText()
             }
         }
@@ -77,8 +77,17 @@ struct QuestionPicker: View {
         .opacity(readOnly ? 0.6 : sent && !picked ? 0.5 : 1)
     }
 
+    private static func line(_ trouble: MacLink.Sent) -> String {
+        switch trouble {
+        case .taken: ""
+        case .refused: L("이미 답했거나 맥에서 사라진 질문.", "Answered already, or gone from the Mac.")
+        case .unknown: L("전송 여부 확인 필요.", "Check whether it was sent.")
+        case .notSent: L("맥에 연결할 수 없어 보내지 못함.", "Can't reach the Mac; not sent.")
+        }
+    }
+
     private func pick(_ label: String, part: Int, multiSelect: Bool) {
-        refused = false
+        trouble = nil
         if multiSelect {
             var labels = picks[part] ?? []
             if let index = labels.firstIndex(of: label) { labels.remove(at: index) } else { labels.append(label) }
@@ -97,9 +106,9 @@ struct QuestionPicker: View {
     private func submit() async {
         guard complete, !sending, !sent else { return }
         sending = true
-        let ok = await send(question.parts.indices.map { picks[$0] ?? [] })
+        let answer = await send(question.parts.indices.map { picks[$0] ?? [] })
         sending = false
-        sent = ok
-        refused = !ok
+        sent = answer == .taken
+        trouble = sent ? nil : answer
     }
 }

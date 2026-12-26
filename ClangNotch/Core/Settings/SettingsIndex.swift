@@ -53,7 +53,7 @@ struct SettingsItem: Identifiable {
     }
 
     private static func tab(_ mode: String, _ title: Title, _ keywords: [String] = []) -> SettingsItem {
-        SettingsItem("tab." + mode, .notch, title, keywords + ["탭", "tab"], anchor: "notchTabs")
+        SettingsItem("tab." + mode, .notch, title, keywords + ["탭", "tab", "하단 바", "숨기기", "hide"], anchor: "notchTabs")
     }
 
     @MainActor static var all: [SettingsItem] {

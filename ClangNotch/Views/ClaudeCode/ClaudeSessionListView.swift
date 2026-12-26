@@ -812,7 +812,7 @@ private struct SubagentRows: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(NotchHoverButtonStyle(cornerRadius: 7))
-                    .help(subagent.agentType)
+                    .help(subagent.description.isEmpty ? subagent.agentType : subagent.description)
                 }
                 ForEach(shownShells) { shell in
                     Button { openShell(shell) } label: {

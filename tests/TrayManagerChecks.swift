@@ -31,8 +31,35 @@ struct TrayManagerChecks {
 
         let folders = [parentLink.appendingPathComponent("scripts"), folderLink]
         UserDefaults.standard.set(folders.map(\.path), forKey: "trayScriptsFolders")
+        // A file on an unplugged drive is kept for when it's back; one deleted from disk leaves.
+        let drives = home.appendingPathComponent("drives"), drive = drives.appendingPathComponent("USB")
+        TrayManager.drives = drives.path
+        let kept = scripts.appendingPathComponent("linked").path, unplugged = drive.appendingPathComponent("report.pdf").path
+        UserDefaults.standard.set([kept, unplugged, home.path + "/deleted.txt"], forKey: "trayFiles")
         let manager = TrayManager.shared
         manager.setVisible(true)
+        precondition(manager.files.map(\.path) == [kept], "\(manager.files)")
+        manager.remove(manager.files[0])
+        precondition(manager.files.isEmpty && UserDefaults.standard.stringArray(forKey: "trayFiles") == [unplugged])
+        try! files.createDirectory(at: drive, withIntermediateDirectories: true)
+        try! Data().write(to: URL(fileURLWithPath: unplugged))
+        manager.setVisible(false)
+        manager.setVisible(true)
+        precondition(manager.files.map(\.path) == [unplugged], "back with its drive: \(manager.files)")
+        try! files.removeItem(at: drive)
+        manager.setVisible(false)
+        manager.setVisible(true)
+        precondition(manager.files.isEmpty && UserDefaults.standard.stringArray(forKey: "trayFiles") == [unplugged])
+        // Dropped again with its drive back, before the tray looked: still one file.
+        try! files.createDirectory(at: drive, withIntermediateDirectories: true)
+        try! Data().write(to: URL(fileURLWithPath: unplugged))
+        manager.setVisible(false)
+        manager.add([URL(fileURLWithPath: unplugged)], pick: true)
+        precondition(UserDefaults.standard.stringArray(forKey: "trayFiles") == [unplugged], "saved once")
+        manager.setVisible(true)
+        precondition(manager.pickedFiles.map(\.path) == [unplugged], "listed once: \(manager.pickedFiles)")
+        manager.clear()
+        precondition(UserDefaults.standard.stringArray(forKey: "trayFiles") == [])
         for folder in folders {
             manager.showFolder(folder)
             let shown = manager.shownScripts

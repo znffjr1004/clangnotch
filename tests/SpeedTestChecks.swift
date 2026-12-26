@@ -1,5 +1,46 @@
 import Foundation
 
+/// Answers the manager's own requests, which name Cloudflare, without the network.
+final class Offline: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var refused: Set<String> = [], pings = true
+    private let lock = NSLock()
+    private var stopped = false
+    private var isStopped: Bool { lock.withLock { stopped } }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() { lock.withLock { stopped = true } }
+
+    override func startLoading() {
+        let url = request.url!, ping = url.query == "bytes=0"
+        guard !ping || Self.pings else {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
+        let status = !ping && Self.refused.contains(url.path) ? 403 : 200
+        DispatchQueue.global().async { [self] in
+            usleep(20_000)
+            guard !isStopped else { return }
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            for _ in 0..<(ping ? 0 : 10) {
+                usleep(50_000)
+                guard !isStopped else { return }
+                client?.urlProtocol(self, didLoad: Data(count: 100_000))
+            }
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+}
+
+extension URLSessionConfiguration {
+    /// Swapped in for `ephemeral`.
+    @objc dynamic class func offline() -> URLSessionConfiguration {
+        let configuration = offline()
+        configuration.protocolClasses = [Offline.self]
+        return configuration
+    }
+}
+
 /// A transfer the server refused is no measurement. The server is one of this check's own, on 127.0.0.1.
 @main
 struct SpeedTestChecks {
@@ -67,6 +108,46 @@ struct SpeedTestChecks {
         precondition(SpeedTestBudget.full.uploadBytes(probedMbps: 40) == 30_000_000)
     }
 
+    /// A cancelled test leaves nothing behind, and one that measured half says which half failed.
+    @MainActor static func outcomes() async {
+        URLProtocol.registerClass(Offline.self)
+        method_exchangeImplementations(class_getClassMethod(URLSessionConfiguration.self, #selector(getter: URLSessionConfiguration.ephemeral))!,
+                                       class_getClassMethod(URLSessionConfiguration.self, #selector(URLSessionConfiguration.offline))!)
+        let manager = SpeedTestManager.shared
+        func reach(_ phase: SpeedTestPhase) async {
+            for _ in 0..<1000 where manager.phase != phase { try? await Task.sleep(for: .milliseconds(10)) }
+            precondition(manager.phase == phase, "\(manager.phase), not \(phase)")
+        }
+        func isBlank() -> Bool {
+            manager.phase == .idle && manager.latencyMs == nil && manager.downloadMbps == nil && manager.uploadMbps == nil
+                && manager.finishedAt == nil && manager.errorMessage == nil
+        }
+        for phase in [SpeedTestPhase.ping, .download, .upload] {
+            manager.start()
+            await reach(phase)
+            manager.cancel()
+            precondition(isBlank(), "cancelled in \(phase)")
+            // The transfer it was in ends after the cancel.
+            try? await Task.sleep(for: .milliseconds(200))
+            precondition(isBlank(), "written to after the cancel in \(phase)")
+        }
+
+        for (refused, message) in [([], nil), (["/__up"], "업로드 측정 실패"), (["/__down"], "다운로드 측정 실패"),
+                                   (["/__down", "/__up"], "측정 실패")] as [(Set<String>, String?)] {
+            Offline.refused = refused
+            manager.cancel()
+            manager.start()
+            await reach(message == nil ? .finished : .failed)
+            precondition(manager.errorMessage == message && (manager.finishedAt == nil) == (message != nil), "\(refused): \(manager.errorMessage ?? "")")
+            precondition((manager.downloadMbps == nil) == refused.contains("/__down") && (manager.uploadMbps == nil) == refused.contains("/__up"))
+        }
+        Offline.pings = false
+        manager.cancel()
+        manager.start()
+        await reach(.failed)
+        precondition(manager.latencyMs == nil && manager.errorMessage == "연결 없음", "\(manager.errorMessage ?? "")")
+    }
+
     static func main() async {
         budgets()
         let taken = await upload(status: 200)
@@ -85,6 +166,7 @@ struct SpeedTestChecks {
         precondition(cutShort == nil, "A moment of a longer one is no measurement")
         let refused = await download(status: 403)
         precondition(refused == nil)
+        await outcomes()
         print("SpeedTestChecks passed")
     }
 }

@@ -153,6 +153,22 @@ enum SessionLaunchChecks {
         expect(!files.fileExists(atPath: project + "/x") && !files.fileExists(atPath: project + "/y"), "nothing in a prompt runs")
         expect(!files.fileExists(atPath: ran.path), "the ticket is gone")
 
+        // What Orca types into its tab's shell.
+        try files.removeItem(atPath: said)
+        let typed = try SessionLaunch.orcaTab(SessionLaunch.ticket(.init(folder: project, arguments: ["stand-in", hostile]),
+                                                                   in: root.appendingPathComponent("it's a ticket")), inFront: true)
+        let behind = SessionLaunch.orcaTab(URL(fileURLWithPath: "/t/run.command"), inFront: false)
+        expect(typed.contains("--focus") && !behind.contains("--focus"), "only a click on this Mac brings its tab forward")
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        shell.arguments = ["-c", typed.last!]
+        shell.environment = ["HOME": home, "PATH": "/usr/bin:/bin", "TERM": "dumb"]
+        shell.standardInput = FileHandle.nullDevice
+        shell.standardError = FileHandle.nullDevice
+        try shell.run()
+        shell.waitUntilExit()
+        try expect(String(contentsOfFile: said, encoding: .utf8) == "\(project)\n\(hostile)\0", "a tab's shell runs the ticket, whatever its path")
+
         try files.removeItem(atPath: said)
         _ = try run(.init(folder: project + "/gone", arguments: ["stand-in", "x"]))
         expect(!files.fileExists(atPath: said), "no folder, no session")

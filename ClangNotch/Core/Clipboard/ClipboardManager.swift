@@ -62,6 +62,7 @@ final class ClipboardManager: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
+        timer?.tolerance = 0.1
         loadPins()
     }
 
@@ -219,12 +220,13 @@ final class ClipboardManager: ObservableObject {
 
     // MARK: - Actions
 
-    func copyToClipboard(_ item: ClipboardItem) {
-        guard !DemoMode.isActive else { return }
+    /// False when nothing was copied.
+    func copyToClipboard(_ item: ClipboardItem) -> Bool {
+        guard !DemoMode.isActive else { return true }
         // An image whose file is gone leaves the pasteboard as it was.
         var image: Data?
         if let file = item.imageFile {
-            guard let data = try? Data(contentsOf: file) else { return }
+            guard let data = try? Data(contentsOf: file) else { return false }
             image = data
         }
         pasteboard.clearContents()
@@ -238,6 +240,7 @@ final class ClipboardManager: ObservableObject {
         }
         // So our own write doesn't appear as a new item.
         lastChangeCount = pasteboard.changeCount
+        return true
     }
 
     func remove(_ item: ClipboardItem) {

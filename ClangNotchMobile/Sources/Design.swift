@@ -128,6 +128,16 @@ extension View {
     }
 }
 
+/// "5 minutes ago", kept true for as long as it shows.
+struct Ago: View {
+    let date: Date
+    var presentation = Date.RelativeFormatStyle.Presentation.numeric
+
+    var body: some View {
+        TimelineView(.everyMinute) { _ in Text(date.formatted(.relative(presentation: presentation))) }
+    }
+}
+
 struct Hairline: View {
     var body: some View {
         Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 1)
@@ -218,6 +228,7 @@ struct ChoiceChips: View {
                         .frame(maxWidth: fills ? .infinity : nil)
                         .frame(height: fills ? 34 : 26)
                         .inkPill(option.id == selection)
+                        .touchArea()
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(option.id == selection ? .isSelected : [])

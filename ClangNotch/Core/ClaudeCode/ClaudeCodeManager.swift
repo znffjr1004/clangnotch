@@ -1920,12 +1920,13 @@ final class ClaudeCodeManager: ObservableObject {
         return entry
     }
 
-    private static func newestLineTimestamp(in file: URL) -> Date? {
+    nonisolated static func newestLineTimestamp(in file: URL) -> Date? {
         guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? handle.close() }
         let marker = Data(#""timestamp":""#.utf8)
         let end = handle.seekToEndOfFile()
-        let chunkSize: UInt64 = 256 * 1024
+        // The newest line is nearly always in the last few KB, and this runs at every write.
+        var chunkSize: UInt64 = 16 * 1024
         var position = end
         var head = Data()  // the start of a line cut by the chunk boundary
         while position > 0, end - position < 4 * 1024 * 1024 {
@@ -1934,8 +1935,10 @@ final class ClaudeCodeManager: ObservableObject {
             guard let data = try? handle.read(upToCount: Int(position - start)) else { return nil }
             var block = data + head
             position = start
+            chunkSize = min(chunkSize * 4, 256 * 1024)
             head = Data()
-            if start > 0, let newline = block.firstIndex(of: 0x0A) {
+            if start > 0 {
+                guard let newline = block.firstIndex(of: 0x0A) else { head = block; continue }
                 head = Data(block[..<newline])
                 block = Data(block[newline...])
             }

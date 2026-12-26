@@ -280,7 +280,7 @@ enum SessionLaunch {
             .contains { inside.hasPrefix("\(home)/\($0)/") }
     }
 
-    private static func isFolder(_ path: String) -> Bool {
+    static func isFolder(_ path: String) -> Bool {
         var folder: ObjCBool = false
         return FileManager.default.fileExists(atPath: path, isDirectory: &folder) && folder.boolValue
     }
@@ -333,6 +333,13 @@ enum SessionLaunch {
             throw CocoaError(.fileWriteUnknown)
         }
         return script
+    }
+
+    /// What Orca's command opens a tab with. It types the last part into the tab's shell: the
+    /// ticket's path, never what the ticket runs.
+    static func orcaTab(_ script: URL, inFront: Bool) -> [String] {
+        ["terminal", "create"] + (inFront ? ["--focus"] : [])
+            + ["--command", "'" + script.path.replacingOccurrences(of: "'", with: "'\\''") + "'"]
     }
 
     /// Interactive, for the path the person's own shell has. It takes itself away before it starts.
